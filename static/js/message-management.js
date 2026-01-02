@@ -16,16 +16,19 @@
  *   - messageIds: Array of message IDs (for random selection)
  */
 
-// Global state for message selection
-let selectMode = false;
-let selectedMessages = new Set();
+// Consolidated global state
+const AppState = {
+    // Selection state
+    selectMode: false,
+    selectedMessages: new Set(),
 
-// Global state for sorting/grouping/filtering
-let currentSort = 'date';
-let currentOrder = 'desc';
-let groupedBySender = false;
-let filteredSenders = []; // Empty array means show all
-let allSenders = []; // List of all unique senders in current view
+    // Sorting/grouping/filtering state
+    currentSort: 'date',
+    currentOrder: 'desc',
+    groupedBySender: false,
+    filteredSenders: [],  // Empty array means show all
+    allSenders: []        // List of all unique senders in current view
+};
 
 /**
  * Get folder-specific storage key based on current URL path
@@ -113,19 +116,19 @@ function initializeSelectionMode() {
     const toggleSelectBtn = document.getElementById('toggleSelect');
     if (toggleSelectBtn) {
         toggleSelectBtn.addEventListener('click', function() {
-            selectMode = !selectMode;
-            this.classList.toggle('active', selectMode);
+            AppState.selectMode = !AppState.selectMode;
+            this.classList.toggle('active', AppState.selectMode);
 
             const checkboxes = document.querySelectorAll('.message-checkbox');
             const selectionControls = document.getElementById('selectionControls');
 
-            checkboxes.forEach(cb => cb.classList.toggle('hidden', !selectMode));
+            checkboxes.forEach(cb => cb.classList.toggle('hidden', !AppState.selectMode));
             if (selectionControls) {
-                selectionControls.classList.toggle('hidden', !selectMode);
+                selectionControls.classList.toggle('hidden', !AppState.selectMode);
             }
 
-            if (!selectMode) {
-                selectedMessages.clear();
+            if (!AppState.selectMode) {
+                AppState.selectedMessages.clear();
                 checkboxes.forEach(cb => cb.checked = false);
                 updateBulkActionBar();
             }
@@ -143,7 +146,7 @@ function initializeSelectAllButtons() {
             const checkboxes = document.querySelectorAll('.message-checkbox');
             checkboxes.forEach(cb => {
                 cb.checked = true;
-                selectedMessages.add(cb.dataset.messageId);
+                AppState.selectedMessages.add(cb.dataset.messageId);
             });
             updateBulkActionBar();
         });
@@ -156,7 +159,7 @@ function initializeSelectAllButtons() {
             checkboxes.forEach(cb => {
                 cb.checked = false;
             });
-            selectedMessages.clear();
+            AppState.selectedMessages.clear();
             updateBulkActionBar();
         });
     }
@@ -170,9 +173,9 @@ function initializeCheckboxHandlers() {
         if (e.target.classList.contains('message-checkbox')) {
             const messageId = e.target.dataset.messageId;
             if (e.target.checked) {
-                selectedMessages.add(messageId);
+                AppState.selectedMessages.add(messageId);
             } else {
-                selectedMessages.delete(messageId);
+                AppState.selectedMessages.delete(messageId);
             }
             updateBulkActionBar();
         }
@@ -184,7 +187,7 @@ function initializeCheckboxHandlers() {
  */
 function updateBulkActionBar() {
     const bulkActions = document.getElementById('bulkActions');
-    const count = selectedMessages.size;
+    const count = AppState.selectedMessages.size;
 
     if (bulkActions) {
         if (count > 0) {
@@ -212,7 +215,7 @@ function initializeBulkActions(readLaterLabel) {
     document.querySelectorAll('.bulk-btn').forEach(btn => {
         btn.addEventListener('click', async function() {
             const action = this.dataset.action;
-            const messageIds = Array.from(selectedMessages);
+            const messageIds = Array.from(AppState.selectedMessages);
 
             if (messageIds.length === 0) return;
 
@@ -345,10 +348,10 @@ function loadPrefs() {
 function savePrefs() {
     try {
         sessionStorage.setItem(getPrefsKey(), JSON.stringify({
-            sort: currentSort,
-            order: currentOrder,
-            groupBy: groupedBySender ? 'sender' : 'none',
-            filteredSenders: filteredSenders
+            sort: AppState.currentSort,
+            order: AppState.currentOrder,
+            groupBy: AppState.groupedBySender ? 'sender' : 'none',
+            filteredSenders: AppState.filteredSenders
         }));
     } catch (e) {}
 }
@@ -359,17 +362,17 @@ function savePrefs() {
 function initializeSortingAndGrouping() {
     // Load saved preferences
     const savedPrefs = loadPrefs();
-    currentSort = savedPrefs.sort;
-    currentOrder = savedPrefs.order;
-    groupedBySender = savedPrefs.groupBy === 'sender';
-    filteredSenders = savedPrefs.filteredSenders || [];
+    AppState.currentSort = savedPrefs.sort;
+    AppState.currentOrder = savedPrefs.order;
+    AppState.groupedBySender = savedPrefs.groupBy === 'sender';
+    AppState.filteredSenders = savedPrefs.filteredSenders || [];
 
     // Initialize sort dropdown
     const sortBySelect = document.getElementById('sortBy');
     if (sortBySelect) {
-        sortBySelect.value = currentSort;
+        sortBySelect.value = AppState.currentSort;
         sortBySelect.addEventListener('change', function() {
-            currentSort = this.value;
+            AppState.currentSort = this.value;
             savePrefs();
             sortMessages();
         });
@@ -378,10 +381,10 @@ function initializeSortingAndGrouping() {
     // Initialize order toggle button
     const toggleOrderBtn = document.getElementById('toggleOrder');
     if (toggleOrderBtn) {
-        toggleOrderBtn.textContent = currentOrder === 'desc' ? '↓' : '↑';
+        toggleOrderBtn.textContent = AppState.currentOrder === 'desc' ? '↓' : '↑';
         toggleOrderBtn.addEventListener('click', function() {
-            currentOrder = currentOrder === 'desc' ? 'asc' : 'desc';
-            this.textContent = currentOrder === 'desc' ? '↓' : '↑';
+            AppState.currentOrder = AppState.currentOrder === 'desc' ? 'asc' : 'desc';
+            this.textContent = AppState.currentOrder === 'desc' ? '↓' : '↑';
             savePrefs();
             sortMessages();
         });
@@ -390,7 +393,7 @@ function initializeSortingAndGrouping() {
     // Initialize group by sender button
     const groupBySenderBtn = document.getElementById('groupBySender');
     if (groupBySenderBtn) {
-        if (groupedBySender) {
+        if (AppState.groupedBySender) {
             groupBySenderBtn.classList.add('active');
             setTimeout(function() {
                 groupMessagesBySender();
@@ -405,11 +408,11 @@ function initializeSortingAndGrouping() {
         }
 
         groupBySenderBtn.addEventListener('click', function() {
-            groupedBySender = !groupedBySender;
-            this.classList.toggle('active', groupedBySender);
+            AppState.groupedBySender = !AppState.groupedBySender;
+            this.classList.toggle('active', AppState.groupedBySender);
             savePrefs();
 
-            if (groupedBySender) {
+            if (AppState.groupedBySender) {
                 groupMessagesBySender();
             } else {
                 ungroupMessages();
@@ -439,14 +442,14 @@ function sortMessages() {
     const groups = messageList.querySelectorAll('.sender-group');
     if (groups.length > 0) {
         // Grouped mode - different sorting behavior
-        if (currentSort === 'sender') {
+        if (AppState.currentSort === 'sender') {
             // Sort groups by sender name
             const groupsArray = Array.from(groups);
             groupsArray.sort((a, b) => {
                 const aName = a.querySelector('.sender-group-name').textContent.toLowerCase();
                 const bName = b.querySelector('.sender-group-name').textContent.toLowerCase();
                 const comparison = aName.localeCompare(bName);
-                return currentOrder === 'desc' ? -comparison : comparison;
+                return AppState.currentOrder === 'desc' ? -comparison : comparison;
             });
             groupsArray.forEach(group => messageList.appendChild(group));
         } else {
@@ -459,7 +462,7 @@ function sortMessages() {
                     let aVal, bVal;
                     let isNumeric = false;
 
-                    if (currentSort === 'subject') {
+                    if (AppState.currentSort === 'subject') {
                         aVal = a.querySelector('.message-subject').textContent;
                         bVal = b.querySelector('.message-subject').textContent;
                     } else { // date
@@ -474,7 +477,7 @@ function sortMessages() {
                     } else {
                         comparison = aVal.localeCompare(bVal);
                     }
-                    return currentOrder === 'desc' ? -comparison : comparison;
+                    return AppState.currentOrder === 'desc' ? -comparison : comparison;
                 });
 
                 messages.forEach(msg => content.appendChild(msg));
@@ -490,10 +493,10 @@ function sortMessages() {
         let aVal, bVal;
         let isNumeric = false;
 
-        if (currentSort === 'sender') {
+        if (AppState.currentSort === 'sender') {
             aVal = a.querySelector('.message-sender').textContent;
             bVal = b.querySelector('.message-sender').textContent;
-        } else if (currentSort === 'subject') {
+        } else if (AppState.currentSort === 'subject') {
             aVal = a.querySelector('.message-subject').textContent;
             bVal = b.querySelector('.message-subject').textContent;
         } else { // date - use timestamp for correct sorting
@@ -508,26 +511,37 @@ function sortMessages() {
         } else {
             comparison = aVal.localeCompare(bVal);
         }
-        return currentOrder === 'desc' ? -comparison : comparison;
+        return AppState.currentOrder === 'desc' ? -comparison : comparison;
     });
 
     messages.forEach(msg => messageList.appendChild(msg));
 }
 
 /**
- * Parse a sender string into name and email components
- * @param {string} sender - Sender string in format "Name <email>" or just email
- * @returns {Object} Object with name and email properties
+ * Get sender info from a message card element using data attributes.
+ * Falls back to parsing if data attributes are not available.
+ * @param {HTMLElement} card - Message card element
+ * @returns {Object} Object with sender, name, and email properties
  */
-function parseSender(sender) {
+function getSenderInfo(card) {
+    const sender = card.dataset.sender || card.querySelector('.message-sender')?.textContent || '';
+    const name = card.dataset.senderName || '';
+    const email = card.dataset.senderEmail || '';
+
+    // If we have data attributes, use them directly
+    if (name || email) {
+        return { sender, name, email };
+    }
+
+    // Fallback: parse the sender string (for backwards compatibility)
     const match = sender.match(/^(.+?)\s*<([^>]+)>$/);
     if (match) {
-        return { name: match[1].trim().replace(/^["']|["']$/g, ''), email: match[2].trim() };
+        return { sender, name: match[1].trim().replace(/^["']|["']$/g, ''), email: match[2].trim() };
     }
     if (sender.includes('@')) {
-        return { name: '', email: sender.trim() };
+        return { sender, name: '', email: sender.trim() };
     }
-    return { name: sender.trim(), email: '' };
+    return { sender, name: sender.trim(), email: '' };
 }
 
 /**
@@ -539,11 +553,14 @@ function groupMessagesBySender() {
 
     const messages = Array.from(messageList.children);
     const grouped = {};
+    const senderInfoMap = {};  // Store sender info for display
 
     messages.forEach(msg => {
-        const sender = msg.querySelector('.message-sender').textContent;
+        const info = getSenderInfo(msg);
+        const sender = info.sender;
         if (!grouped[sender]) {
             grouped[sender] = [];
+            senderInfoMap[sender] = info;
         }
         grouped[sender].push(msg);
     });
@@ -554,9 +571,9 @@ function groupMessagesBySender() {
         const group = document.createElement('div');
         group.className = 'sender-group';
 
-        const parsed = parseSender(sender);
-        const displayName = parsed.name || sender;
-        const emailHtml = parsed.email ? `<span class="sender-group-email">${parsed.email}</span>` : '';
+        const info = senderInfoMap[sender];
+        const displayName = info.name || sender;
+        const emailHtml = info.email ? `<span class="sender-group-email">${info.email}</span>` : '';
 
         const header = document.createElement('div');
         header.className = 'sender-group-header';
@@ -617,25 +634,28 @@ function buildSenderList() {
     const messageList = document.getElementById('messageList');
     if (!messageList) return [];
 
-    const senderCounts = {};
+    const senderData = {};  // sender string -> {info, count}
     const messageCards = messageList.querySelectorAll('.message-card');
 
     messageCards.forEach(card => {
-        const senderEl = card.querySelector('.message-sender');
-        if (senderEl) {
-            const sender = senderEl.textContent;
-            senderCounts[sender] = (senderCounts[sender] || 0) + 1;
+        const info = getSenderInfo(card);
+        const sender = info.sender;
+        if (sender) {
+            if (!senderData[sender]) {
+                senderData[sender] = { info, count: 0 };
+            }
+            senderData[sender].count++;
         }
     });
 
-    return Object.keys(senderCounts)
+    return Object.keys(senderData)
         .map(sender => {
-            const parsed = parseSender(sender);
+            const { info, count } = senderData[sender];
             return {
                 sender: sender,
-                displayName: parsed.name || sender,
-                email: parsed.email,
-                count: senderCounts[sender]
+                displayName: info.name || sender,
+                email: info.email,
+                count: count
             };
         })
         .sort((a, b) => a.displayName.toLowerCase().localeCompare(b.displayName.toLowerCase()));
@@ -649,9 +669,9 @@ function initializeSenderFilter() {
     if (!filterContainer) return;
 
     // Build sender list from DOM
-    allSenders = buildSenderList();
+    AppState.allSenders = buildSenderList();
 
-    if (allSenders.length === 0) {
+    if (AppState.allSenders.length === 0) {
         filterContainer.style.display = 'none';
         return;
     }
@@ -680,7 +700,7 @@ function initializeSenderFilter() {
     // Populate sender list using DOM methods to avoid HTML encoding issues
     // with special characters like &, @, quotes, etc.
     const listContainer = document.getElementById('senderFilterList');
-    allSenders.forEach(senderInfo => {
+    AppState.allSenders.forEach(senderInfo => {
         const item = document.createElement('label');
         item.className = 'sender-filter-item';
 
@@ -705,13 +725,13 @@ function initializeSenderFilter() {
     });
 
     // Restore saved filter state
-    if (filteredSenders.length > 0) {
+    if (AppState.filteredSenders.length > 0) {
         const checkboxes = listContainer.querySelectorAll('.sender-filter-checkbox');
         checkboxes.forEach(cb => {
             const sender = cb.dataset.sender;
             // If filteredSenders is set, only those senders are shown (checked)
             // Use normalized comparison to handle Unicode differences
-            cb.checked = senderMatchesFilter(sender, filteredSenders);
+            cb.checked = senderMatchesFilter(sender, AppState.filteredSenders);
         });
         applyFilter();
         updateFilterButtonText();
@@ -797,10 +817,10 @@ function updateFilteredSenders() {
 
     if (allChecked || noneChecked) {
         // All or none selected means no filter (show all)
-        filteredSenders = [];
+        AppState.filteredSenders = [];
     } else {
         // Only store checked senders
-        filteredSenders = Array.from(checkboxes)
+        AppState.filteredSenders = Array.from(checkboxes)
             .filter(cb => cb.checked)
             .map(cb => cb.dataset.sender);
     }
@@ -813,16 +833,16 @@ function updateFilterButtonText() {
     const btnText = document.getElementById('filterBtnText');
     if (!btnText) return;
 
-    if (filteredSenders.length === 0) {
+    if (AppState.filteredSenders.length === 0) {
         btnText.textContent = 'Filter by Sender';
     } else {
-        btnText.textContent = `Filtered (${filteredSenders.length})`;
+        btnText.textContent = `Filtered (${AppState.filteredSenders.length})`;
     }
 
     // Update button style to indicate active filter
     const btn = document.getElementById('senderFilterBtn');
     if (btn) {
-        btn.classList.toggle('active', filteredSenders.length > 0);
+        btn.classList.toggle('active', AppState.filteredSenders.length > 0);
     }
 }
 
@@ -845,7 +865,7 @@ function applyFilter() {
 
             messages.forEach(card => {
                 const sender = card.querySelector('.message-sender').textContent;
-                const shouldShow = senderMatchesFilter(sender, filteredSenders);
+                const shouldShow = senderMatchesFilter(sender, AppState.filteredSenders);
                 card.classList.toggle('filtered-out', !shouldShow);
                 if (shouldShow) visibleCount++;
             });
@@ -858,7 +878,7 @@ function applyFilter() {
         const messages = messageList.querySelectorAll('.message-card');
         messages.forEach(card => {
             const sender = card.querySelector('.message-sender').textContent;
-            const shouldShow = senderMatchesFilter(sender, filteredSenders);
+            const shouldShow = senderMatchesFilter(sender, AppState.filteredSenders);
             card.classList.toggle('filtered-out', !shouldShow);
         });
     }
@@ -877,7 +897,7 @@ function updateVisibleCount() {
     const totalMessages = document.querySelectorAll('.message-card').length;
     const visibleMessages = document.querySelectorAll('.message-card:not(.filtered-out)').length;
 
-    if (filteredSenders.length > 0 && visibleMessages !== totalMessages) {
+    if (AppState.filteredSenders.length > 0 && visibleMessages !== totalMessages) {
         countEl.textContent = `${visibleMessages} of ${totalMessages} Emails (Filtered)`;
     }
 }

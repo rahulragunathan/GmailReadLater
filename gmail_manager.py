@@ -9,7 +9,113 @@ from logger import AppLogger
 from googleapiclient.errors import HttpError
 import ssl
 import socket
-from datetime import datetime, timedelta
+from datetime import datetime
+import bleach
+
+
+# API and retry configuration constants
+DEFAULT_REQUEST_TIMEOUT = 30
+DEFAULT_MAX_RETRIES = 3
+DEFAULT_CACHE_TTL = 300  # 5 minutes
+DEFAULT_RETRY_DELAY = 1.0
+DEFAULT_BACKOFF_FACTOR = 2.0
+MAX_PAGE_SIZE = 500  # Gmail API max per request
+
+
+# HTML sanitization configuration for email content
+ALLOWED_TAGS = [
+    'a', 'abbr', 'acronym', 'address', 'b', 'big', 'blockquote', 'br',
+    'center', 'cite', 'code', 'col', 'colgroup', 'dd', 'del', 'dfn', 'dir',
+    'div', 'dl', 'dt', 'em', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'hr', 'i', 'img', 'ins', 'kbd', 'li', 'ol', 'p', 'pre', 'q', 's', 'samp',
+    'small', 'span', 'strike', 'strong', 'sub', 'sup', 'table', 'tbody',
+    'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'ul', 'var',
+]
+
+ALLOWED_ATTRIBUTES = {
+    '*': ['class', 'id', 'style', 'title', 'dir', 'lang'],
+    'a': ['href', 'target', 'rel'],
+    'img': ['src', 'alt', 'width', 'height'],
+    'table': ['border', 'cellpadding', 'cellspacing', 'width', 'align'],
+    'td': ['colspan', 'rowspan', 'width', 'height', 'align', 'valign'],
+    'th': ['colspan', 'rowspan', 'width', 'height', 'align', 'valign'],
+    'col': ['width', 'span'],
+    'colgroup': ['span'],
+    'font': ['color', 'face', 'size'],
+}
+
+
+def sanitize_html(html_content: str) -> str:
+    """
+    Sanitize HTML content to prevent XSS attacks.
+
+    Args:
+        html_content: Raw HTML content from email
+
+    Returns:
+        Sanitized HTML safe for rendering
+    """
+    if not html_content:
+        return ""
+
+    return bleach.clean(
+        html_content,
+        tags=ALLOWED_TAGS,
+        attributes=ALLOWED_ATTRIBUTES,
+        strip=True
+    )
+
+
+class CacheStore:
+    """Generic cache store with TTL support."""
+
+    def __init__(self, ttl: int):
+        """
+        Initialize cache store.
+
+        Args:
+            ttl: Time-to-live in seconds for cached items
+        """
+        self._data: Dict[str, Any] = {}
+        self._timestamps: Dict[str, datetime] = {}
+        self.ttl = ttl
+
+    def get(self, key: str) -> Optional[Any]:
+        """Get item from cache if valid."""
+        if key not in self._data:
+            return None
+        if not self._is_valid(key):
+            self.remove(key)
+            return None
+        return self._data[key]
+
+    def set(self, key: str, value: Any):
+        """Set item in cache."""
+        self._data[key] = value
+        self._timestamps[key] = datetime.now()
+
+    def remove(self, key: str):
+        """Remove item from cache."""
+        self._data.pop(key, None)
+        self._timestamps.pop(key, None)
+
+    def _is_valid(self, key: str) -> bool:
+        """Check if cached item is still valid."""
+        if key not in self._timestamps:
+            return False
+        age = (datetime.now() - self._timestamps[key]).total_seconds()
+        return age < self.ttl
+
+    def clean_expired(self) -> int:
+        """Remove expired items and return count of removed items."""
+        expired = [k for k in self._timestamps if not self._is_valid(k)]
+        for key in expired:
+            self.remove(key)
+        return len(expired)
+
+    def contains(self, key: str) -> bool:
+        """Check if key exists and is valid."""
+        return key in self._data and self._is_valid(key)
 
 
 def parse_sender(sender: str) -> Tuple[str, str]:
@@ -61,7 +167,9 @@ def parse_email_date(date_str: str) -> int:
 
 
 def retry_with_backoff(
-    max_retries: int = 3, initial_delay: float = 1.0, backoff_factor: float = 2.0
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    initial_delay: float = DEFAULT_RETRY_DELAY,
+    backoff_factor: float = DEFAULT_BACKOFF_FACTOR,
 ):
     """
     Decorator to retry a function with exponential backoff.
@@ -147,9 +255,9 @@ class GmailManager:
     def __init__(
         self,
         service,
-        request_timeout: int = 30,
-        max_retries: int = 3,
-        cache_ttl: int = 300,
+        request_timeout: int = DEFAULT_REQUEST_TIMEOUT,
+        max_retries: int = DEFAULT_MAX_RETRIES,
+        cache_ttl: int = DEFAULT_CACHE_TTL,
     ):
         """
         Initialize Gmail Manager
@@ -163,12 +271,9 @@ class GmailManager:
         self.service = service
         self._labels_cache = None
         self._label_map_cache = None
-        self._message_cache = {}  # Cache for full message details
-        self._message_cache_timestamps = {}  # Track when messages were cached
-        self._summary_cache = {}  # Cache for message summaries (metadata only)
-        self._summary_cache_timestamps = {}
-        self._label_details_cache = {}  # Cache for label details (message counts)
-        self._label_details_cache_timestamps = {}
+        self._message_cache = CacheStore(cache_ttl)
+        self._summary_cache = CacheStore(cache_ttl)
+        self._label_details_cache = CacheStore(cache_ttl)
         self.request_timeout = request_timeout
         self.cache_ttl = cache_ttl
         GmailManager.max_retries = max_retries
@@ -179,41 +284,19 @@ class GmailManager:
             f"GmailManager initialized with timeout: {request_timeout}s, max retries: {max_retries}, cache TTL: {cache_ttl}s"
         )
 
-    def _is_cache_valid(self, cache_timestamps: Dict, key: str) -> bool:
-        """Check if cached item is still valid based on TTL"""
-        if key not in cache_timestamps:
-            return False
-        age = (datetime.now() - cache_timestamps[key]).total_seconds()
-        return age < self.cache_ttl
-
-    def _clean_expired_cache(self, cache: Dict, cache_timestamps: Dict):
-        """Remove expired items from cache"""
-        expired_keys = [
-            key
-            for key in cache_timestamps
-            if not self._is_cache_valid(cache_timestamps, key)
-        ]
-        for key in expired_keys:
-            cache.pop(key, None)
-            cache_timestamps.pop(key, None)
-        if expired_keys:
-            self.logger.debug(f"Cleaned {len(expired_keys)} expired cache entries")
-
     def _invalidate_message_cache(self, message_id: str):
         """Invalidate cache for a specific message after modification"""
         invalidated = False
-        if message_id in self._message_cache:
-            self._message_cache.pop(message_id, None)
-            self._message_cache_timestamps.pop(message_id, None)
+        if self._message_cache.contains(message_id):
+            self._message_cache.remove(message_id)
             invalidated = True
-        if message_id in self._summary_cache:
-            self._summary_cache.pop(message_id, None)
-            self._summary_cache_timestamps.pop(message_id, None)
+        if self._summary_cache.contains(message_id):
+            self._summary_cache.remove(message_id)
             invalidated = True
         if invalidated:
             self.logger.debug(f"Invalidated cache for message {message_id}")
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:
         if use_cache and self._labels_cache is not None:
             return self._labels_cache
@@ -237,7 +320,7 @@ class GmailManager:
             self.get_labels()
         return self._label_map_cache or {}
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def get_label_messages(
         self, label_name: str, recursive: bool = False, max_results: int = None
     ) -> List[Dict]:
@@ -293,11 +376,10 @@ class GmailManager:
             page_token = None
 
             while True:
-                # Gmail API max is 500 per request
                 page_size = (
-                    500
+                    MAX_PAGE_SIZE
                     if max_results is None
-                    else min(500, max_results - len(messages))
+                    else min(MAX_PAGE_SIZE, max_results - len(messages))
                 )
 
                 results = (
@@ -330,17 +412,18 @@ class GmailManager:
             self.logger.error(f"Error fetching messages: {e}")
             return []
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def get_message_details(self, message_id: str, use_cache: bool = True) -> Dict:
         """Get message details with caching support"""
         # Clean expired cache periodically
-        self._clean_expired_cache(self._message_cache, self._message_cache_timestamps)
+        self._message_cache.clean_expired()
 
         # Check cache first
-        if use_cache and message_id in self._message_cache:
-            if self._is_cache_valid(self._message_cache_timestamps, message_id):
+        if use_cache:
+            cached = self._message_cache.get(message_id)
+            if cached:
                 self.logger.debug(f"Cache hit for message {message_id}")
-                return self._message_cache[message_id]
+                return cached
 
         try:
             message = (
@@ -353,8 +436,7 @@ class GmailManager:
 
             # Cache the result
             if parsed:
-                self._message_cache[message_id] = parsed
-                self._message_cache_timestamps[message_id] = datetime.now()
+                self._message_cache.set(message_id, parsed)
                 self.logger.debug(f"Cached message {message_id}")
 
             return parsed
@@ -422,7 +504,7 @@ class GmailManager:
                 "subject": subject or "No subject",
                 "sender": sender or "Unknown",
                 "date": date,
-                "body": body,
+                "body": sanitize_html(body),
                 "labels": labels,
                 "snippet": message.get("snippet", ""),
             }
@@ -434,7 +516,7 @@ class GmailManager:
                 "subject": "Error parsing message",
                 "sender": "Unknown",
                 "date": "",
-                "body": f"<p>Error parsing message: {str(e)}</p>",
+                "body": "<p>Error parsing message</p>",
                 "labels": [],
                 "snippet": message.get("snippet", ""),
             }
@@ -530,7 +612,7 @@ class GmailManager:
         label_map = self.get_label_map()
         return [label_map.get(lid, lid) for lid in label_ids]
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def remove_label(self, message_id: str, label_name: str) -> bool:
         try:
             label_id = self.get_label_id(label_name)
@@ -548,7 +630,7 @@ class GmailManager:
             self.logger.error(f"Error removing label: {e}")
             return False
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def mark_as_read(self, message_id: str) -> bool:
         try:
             self.service.users().messages().modify(
@@ -560,7 +642,7 @@ class GmailManager:
             self.logger.error(f"Error marking as read: {e}")
             return False
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def delete_message(self, message_id: str) -> bool:
         try:
             self.service.users().messages().trash(userId="me", id=message_id).execute()
@@ -570,26 +652,24 @@ class GmailManager:
             self.logger.error(f"Error deleting message: {e}")
             return False
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def _get_label_details(self, label_id: str, use_cache: bool = True) -> Dict:
         """Get detailed information about a label including message counts with caching"""
         # Clean expired cache periodically
-        self._clean_expired_cache(
-            self._label_details_cache, self._label_details_cache_timestamps
-        )
+        self._label_details_cache.clean_expired()
 
         # Check cache first
-        if use_cache and label_id in self._label_details_cache:
-            if self._is_cache_valid(self._label_details_cache_timestamps, label_id):
+        if use_cache:
+            cached = self._label_details_cache.get(label_id)
+            if cached:
                 self.logger.debug(f"Cache hit for label details {label_id}")
-                return self._label_details_cache[label_id]
+                return cached
 
         result = self.service.users().labels().get(userId="me", id=label_id).execute()
 
         # Cache the result
         if result:
-            self._label_details_cache[label_id] = result
-            self._label_details_cache_timestamps[label_id] = datetime.now()
+            self._label_details_cache.set(label_id, result)
 
         return result
 
@@ -653,7 +733,7 @@ class GmailManager:
 
         return sorted(children, key=lambda x: x["short_name"])
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def mark_as_unread(self, message_id: str) -> bool:
         """Mark a message as unread"""
         try:
@@ -666,7 +746,7 @@ class GmailManager:
             self.logger.error(f"Error marking as unread: {e}")
             return False
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def add_label(self, message_id: str, label_name: str) -> bool:
         """Add a label to a message"""
         try:
@@ -683,7 +763,7 @@ class GmailManager:
             self.logger.error(f"Error adding label: {e}")
             return False
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def check_message_read_status(self, message_id: str) -> bool:
         """Check if message is unread. Returns True if unread, False if read"""
         try:
@@ -699,7 +779,7 @@ class GmailManager:
             self.logger.error(f"Error checking read status: {e}")
             return False
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def check_message_has_label(self, message_id: str, label_name: str) -> bool:
         """Check if message has a specific label"""
         try:
@@ -742,7 +822,7 @@ class GmailManager:
 
         return summaries
 
-    @retry_with_backoff(max_retries=3, initial_delay=1.0, backoff_factor=2.0)
+    @retry_with_backoff()
     def _fetch_message_summary(self, msg_id: Dict, use_cache: bool = True) -> Dict:
         """
         Fetch a single message summary with retry logic and caching.
@@ -757,13 +837,14 @@ class GmailManager:
         message_id = msg_id["id"]
 
         # Clean expired cache periodically
-        self._clean_expired_cache(self._summary_cache, self._summary_cache_timestamps)
+        self._summary_cache.clean_expired()
 
         # Check cache first
-        if use_cache and message_id in self._summary_cache:
-            if self._is_cache_valid(self._summary_cache_timestamps, message_id):
+        if use_cache:
+            cached = self._summary_cache.get(message_id)
+            if cached:
                 self.logger.debug(f"Summary cache hit for message {message_id}")
-                return self._summary_cache[message_id]
+                return cached
 
         try:
             # Use format='metadata' to fetch only headers, not the body
@@ -820,8 +901,7 @@ class GmailManager:
             }
 
             # Cache the result
-            self._summary_cache[message_id] = summary
-            self._summary_cache_timestamps[message_id] = datetime.now()
+            self._summary_cache.set(message_id, summary)
 
             return summary
         except Exception as e:

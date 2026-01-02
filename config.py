@@ -33,13 +33,30 @@ class Config:
     """
 
     # Flask Configuration
-    SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "dev-secret-key-change-in-production")
     FLASK_DEBUG = os.getenv("FLASK_DEBUG", "False").lower() == "true"
+    _secret_key = os.getenv("FLASK_SECRET_KEY")
+
+    # Only allow default secret key in debug mode
+    if _secret_key:
+        SECRET_KEY = _secret_key
+    elif FLASK_DEBUG:
+        SECRET_KEY = "dev-secret-key-for-debug-only"
+    else:
+        raise ValueError(
+            "FLASK_SECRET_KEY environment variable is required in production. "
+            "Set FLASK_DEBUG=true for development or provide a secure secret key."
+        )
     PORT = int(os.getenv("PORT", "5000"))
 
     # Gmail Label Configuration
     MEDIA_ARCHIVE_LABEL = os.getenv("MEDIA_ARCHIVE_LABEL", "Media Archive")
     READ_LATER_LABEL = os.getenv("READ_LATER_LABEL", "Read Later")
+
+    # Gmail System Labels (not configurable)
+    UNREAD_LABEL = "UNREAD"
+    INBOX_LABEL = "INBOX"
+    TRASH_LABEL = "TRASH"
+    SPAM_LABEL = "SPAM"
 
     # Logging Configuration
     LOG_LEVEL = os.getenv("APP_LOG_LEVEL", "INFO")

@@ -1,9 +1,12 @@
 import os
+from functools import wraps
+from typing import Callable, List
 from flask import Flask, render_template, jsonify, request
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
 from logger import AppLogger
 from config import Config
+from exceptions import GmailAppError, ValidationError, ErrorMessages
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = Config.SECRET_KEY
@@ -171,159 +174,148 @@ def api_bulk_response(operation_name, results):
     })
 
 
+def api_handler(func: Callable) -> Callable:
+    """
+    Decorator for API endpoints that handles common patterns:
+    - Gmail initialization
+    - Error handling with standardized responses
+    - Logging
+    """
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            init_gmail()
+            return func(*args, **kwargs)
+        except ValidationError as e:
+            return api_error(e.message, e.status_code)
+        except GmailAppError as e:
+            logger.error(f"API error in {func.__name__}: {e.message}")
+            return api_error(e.message, e.status_code)
+        except Exception as e:
+            logger.error(f"Unexpected error in {func.__name__}: {e}")
+            return api_error(str(e))
+    return wrapper
+
+
+def validate_message_ids(data: dict) -> List[str]:
+    """Validate and extract message IDs from request data."""
+    if not data:
+        raise ValidationError(ErrorMessages.REQUEST_BODY_REQUIRED)
+    message_ids = data.get("message_ids", [])
+    if not message_ids:
+        raise ValidationError(ErrorMessages.NO_MESSAGE_IDS)
+    if not isinstance(message_ids, list):
+        raise ValidationError(ErrorMessages.MESSAGE_IDS_MUST_BE_ARRAY)
+    if len(message_ids) > 100:
+        raise ValidationError(ErrorMessages.MAX_BULK_EXCEEDED)
+    return message_ids
+
+
+def validate_label(data: dict) -> str:
+    """Validate and extract label from request data."""
+    label = data.get("label", "")
+    if not label:
+        raise ValidationError(ErrorMessages.LABEL_REQUIRED)
+    if not isinstance(label, str):
+        raise ValidationError(ErrorMessages.LABEL_MUST_BE_STRING)
+    return label
+
+
 @app.route("/api/remove-read-later/<message_id>", methods=["POST"])
+@api_handler
 def remove_read_later(message_id):
-    try:
-        init_gmail()
-        gmail_manager.remove_label(message_id, Config.READ_LATER_LABEL)
-        return api_success()
-    except Exception as e:
-        return api_error(str(e))
+    gmail_manager.remove_label(message_id, Config.READ_LATER_LABEL)
+    return api_success()
 
 
 @app.route("/api/mark-read/<message_id>", methods=["POST"])
+@api_handler
 def mark_read(message_id):
-    try:
-        init_gmail()
-        gmail_manager.mark_as_read(message_id)
-        return api_success()
-    except Exception as e:
-        return api_error(str(e))
+    gmail_manager.mark_as_read(message_id)
+    return api_success()
 
 
 @app.route("/api/delete/<message_id>", methods=["POST"])
+@api_handler
 def delete_message(message_id):
-    try:
-        init_gmail()
-        gmail_manager.delete_message(message_id)
-        return api_success()
-    except Exception as e:
-        return api_error(str(e))
+    gmail_manager.delete_message(message_id)
+    return api_success()
 
 
 @app.route("/api/message/<message_id>/status", methods=["GET"])
+@api_handler
 def get_message_status(message_id):
     """Get read status and Read Later label presence"""
-    try:
-        init_gmail()
-        is_unread = gmail_manager.check_message_read_status(message_id)
-        has_read_later = gmail_manager.check_message_has_label(
-            message_id, Config.READ_LATER_LABEL
-        )
-        return api_success({"is_read": not is_unread, "has_read_later": has_read_later})
-    except Exception as e:
-        return api_error(str(e))
+    is_unread = gmail_manager.check_message_read_status(message_id)
+    has_read_later = gmail_manager.check_message_has_label(
+        message_id, Config.READ_LATER_LABEL
+    )
+    return api_success({"is_read": not is_unread, "has_read_later": has_read_later})
 
 
 @app.route("/api/mark-unread/<message_id>", methods=["POST"])
+@api_handler
 def mark_unread(message_id):
     """Mark a single message as unread"""
-    try:
-        init_gmail()
-        gmail_manager.mark_as_unread(message_id)
-        return api_success()
-    except Exception as e:
-        return api_error(str(e))
+    gmail_manager.mark_as_unread(message_id)
+    return api_success()
 
 
 @app.route("/api/add-read-later/<message_id>", methods=["POST"])
+@api_handler
 def add_read_later(message_id):
     """Add Read Later label to a message"""
-    try:
-        init_gmail()
-        gmail_manager.add_label(message_id, Config.READ_LATER_LABEL)
-        return api_success()
-    except Exception as e:
-        return api_error(str(e))
+    gmail_manager.add_label(message_id, Config.READ_LATER_LABEL)
+    return api_success()
 
 
 @app.route("/api/bulk/mark-read", methods=["POST"])
+@api_handler
 def bulk_mark_read():
     """Bulk mark messages as read"""
-    try:
-        init_gmail()
-        data = request.get_json()
-        message_ids = data.get("message_ids", [])
-        if not message_ids:
-            return api_error("No message IDs provided", 400)
-        results = gmail_manager.bulk_operation(message_ids, gmail_manager.mark_as_read)
-        return api_bulk_response("mark as read", results)
-    except Exception as e:
-        return api_error(str(e))
+    message_ids = validate_message_ids(request.get_json())
+    results = gmail_manager.bulk_operation(message_ids, gmail_manager.mark_as_read)
+    return api_bulk_response("mark as read", results)
 
 
 @app.route("/api/bulk/mark-unread", methods=["POST"])
+@api_handler
 def bulk_mark_unread():
     """Bulk mark messages as unread"""
-    try:
-        init_gmail()
-        data = request.get_json()
-        message_ids = data.get("message_ids", [])
-        if not message_ids:
-            return api_error("No message IDs provided", 400)
-        results = gmail_manager.bulk_operation(
-            message_ids, gmail_manager.mark_as_unread
-        )
-        return api_bulk_response("mark as unread", results)
-    except Exception as e:
-        return api_error(str(e))
+    message_ids = validate_message_ids(request.get_json())
+    results = gmail_manager.bulk_operation(message_ids, gmail_manager.mark_as_unread)
+    return api_bulk_response("mark as unread", results)
 
 
 @app.route("/api/bulk/add-label", methods=["POST"])
+@api_handler
 def bulk_add_label():
     """Bulk add label to messages"""
-    try:
-        init_gmail()
-        data = request.get_json()
-        message_ids = data.get("message_ids", [])
-        label = data.get("label", "")
-        if not message_ids:
-            return api_error("No message IDs provided", 400)
-        if not label:
-            return api_error("Label name is required", 400)
-        results = gmail_manager.bulk_operation(
-            message_ids, gmail_manager.add_label, label
-        )
-        return api_bulk_response(f"add label '{label}'", results)
-    except Exception as e:
-        return api_error(str(e))
+    data = request.get_json()
+    message_ids = validate_message_ids(data)
+    label = validate_label(data)
+    results = gmail_manager.bulk_operation(message_ids, gmail_manager.add_label, label)
+    return api_bulk_response(f"add label '{label}'", results)
 
 
 @app.route("/api/bulk/remove-label", methods=["POST"])
+@api_handler
 def bulk_remove_label():
     """Bulk remove label from messages"""
-    try:
-        init_gmail()
-        data = request.get_json()
-        message_ids = data.get("message_ids", [])
-        label = data.get("label", "")
-        if not message_ids:
-            return api_error("No message IDs provided", 400)
-        if not label:
-            return api_error("Label name is required", 400)
-        results = gmail_manager.bulk_operation(
-            message_ids, gmail_manager.remove_label, label
-        )
-        return api_bulk_response(f"remove label '{label}'", results)
-    except Exception as e:
-        return api_error(str(e))
+    data = request.get_json()
+    message_ids = validate_message_ids(data)
+    label = validate_label(data)
+    results = gmail_manager.bulk_operation(message_ids, gmail_manager.remove_label, label)
+    return api_bulk_response(f"remove label '{label}'", results)
 
 
 @app.route("/api/bulk/delete", methods=["POST"])
+@api_handler
 def bulk_delete():
     """Bulk delete (trash) messages"""
-    try:
-        init_gmail()
-        data = request.get_json()
-        message_ids = data.get("message_ids", [])
-        if not message_ids:
-            return api_error("No message IDs provided", 400)
-        results = gmail_manager.bulk_operation(
-            message_ids, gmail_manager.delete_message
-        )
-        return api_bulk_response("delete", results)
-    except Exception as e:
-        return api_error(str(e))
+    message_ids = validate_message_ids(request.get_json())
+    results = gmail_manager.bulk_operation(message_ids, gmail_manager.delete_message)
+    return api_bulk_response("delete", results)
 
 
 if __name__ == "__main__":

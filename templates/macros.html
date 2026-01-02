@@ -1,7 +1,7 @@
 {# Reusable Jinja macros for email list components #}
 
 {% macro message_card(message, show_checkbox=true) %}
-<div class="message-card {% if message.is_unread %}unread{% else %}read{% endif %}" data-message-id="{{ message.id }}" data-timestamp="{{ message.timestamp }}">
+<div class="message-card {% if message.is_unread %}unread{% else %}read{% endif %}" data-message-id="{{ message.id }}" data-timestamp="{{ message.timestamp }}" data-sender="{{ message.sender }}" data-sender-name="{{ message.sender_name }}" data-sender-email="{{ message.sender_email }}">
     {% if show_checkbox %}
     <input type="checkbox" class="message-checkbox hidden" data-message-id="{{ message.id }}">
     {% endif %}
