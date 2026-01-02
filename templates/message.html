@@ -1,0 +1,381 @@
+{% extends "base.html" %}
+
+{% block title %}{{ message.subject }} - Gmail Read Later{% endblock %}
+
+{% block container_class %}container-wide{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="header-nav">
+        <a href="javascript:history.back()" class="back-link" onclick="showLoading('Loading...')">← Back to list</a>
+        <div class="message-nav" id="messageNav" style="display: none;">
+            <button id="prevBtn" class="nav-btn" title="Previous email" disabled>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+            </button>
+            <span id="navPosition" class="nav-position"></span>
+            <button id="nextBtn" class="nav-btn" title="Next email" disabled>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+            </button>
+        </div>
+    </div>
+    <h1>{{ message.subject or '(No Subject)' }}</h1>
+    <div class="message-meta">
+        <p><strong>From:</strong> {{ message.sender }}</p>
+        <p><strong>Date:</strong> {{ message.date }}</p>
+    </div>
+</div>
+
+<div class="message-actions">
+    <button id="toggleReadBtn" class="btn btn-toggle" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+        </svg>
+        <span id="readBtnText">Loading...</span>
+    </button>
+
+    <button id="toggleReadLaterBtn" class="btn btn-toggle" disabled>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+        </svg>
+        <span id="readLaterBtnText">Loading...</span>
+    </button>
+
+    <button class="btn btn-delete" onclick="deleteMessage('{{ message.id }}')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        </svg>
+        Delete
+    </button>
+</div>
+
+<div class="message-body">
+    {{ message.body|safe }}
+</div>
+{% endblock %}
+
+{% block scripts %}
+const MESSAGE_ID = '{{ message.id }}';
+let messageStatus = {
+    is_read: false,
+    has_read_later: false
+};
+let autoMarkAsReadTimeout = null;
+let navContext = null;
+
+// Load message status and navigation on page load
+window.addEventListener('load', async function() {
+    await loadMessageStatus();
+    initializeNavigation();
+
+    // Set up auto-mark as read after 3 seconds if currently unread
+    if (!messageStatus.is_read) {
+        autoMarkAsReadTimeout = setTimeout(async () => {
+            await markAsRead(MESSAGE_ID);
+            await loadMessageStatus(); // Refresh button state
+        }, 3000);
+    }
+});
+
+// ============================================================================
+// Navigation Functions
+// ============================================================================
+
+function initializeNavigation() {
+    // Load navigation context from sessionStorage
+    try {
+        const saved = sessionStorage.getItem('emailNavContext');
+        if (saved) {
+            navContext = JSON.parse(saved);
+            // Verify current message is in the list
+            const currentIndex = navContext.messageIds.indexOf(MESSAGE_ID);
+            if (currentIndex !== -1) {
+                navContext.currentIndex = currentIndex;
+                setupNavigationUI();
+            } else {
+                navContext = null;
+            }
+        }
+    } catch (e) {
+        navContext = null;
+    }
+}
+
+function setupNavigationUI() {
+    if (!navContext) return;
+
+    const navEl = document.getElementById('messageNav');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const positionEl = document.getElementById('navPosition');
+
+    // Show navigation
+    navEl.style.display = 'flex';
+
+    // Update position indicator
+    const current = navContext.currentIndex + 1;
+    const total = navContext.messageIds.length;
+    positionEl.textContent = `${current} of ${total}`;
+
+    // Enable/disable buttons
+    prevBtn.disabled = navContext.currentIndex === 0;
+    nextBtn.disabled = navContext.currentIndex === navContext.messageIds.length - 1;
+
+    // Add click handlers
+    prevBtn.addEventListener('click', navigatePrev);
+    nextBtn.addEventListener('click', navigateNext);
+}
+
+function navigatePrev() {
+    if (!navContext || navContext.currentIndex === 0) return;
+    const prevId = navContext.messageIds[navContext.currentIndex - 1];
+    navigateToMessage(prevId);
+}
+
+function navigateNext() {
+    if (!navContext || navContext.currentIndex >= navContext.messageIds.length - 1) return;
+    const nextId = navContext.messageIds[navContext.currentIndex + 1];
+    navigateToMessage(nextId);
+}
+
+function navigateToMessage(messageId) {
+    showLoading('Loading...');
+    window.location.href = `/message/${messageId}`;
+}
+
+function removeCurrentFromNavAndAdvance() {
+    if (!navContext) {
+        // No navigation context, fall back to going back to list
+        sessionStorage.setItem('messageDeleted', 'true');
+        showLoading('Returning to list...');
+        history.back();
+        return;
+    }
+
+    const currentIndex = navContext.currentIndex;
+    const messageIds = navContext.messageIds;
+
+    // Remove current message from the list
+    messageIds.splice(currentIndex, 1);
+
+    if (messageIds.length === 0) {
+        // No more messages, go back to list
+        sessionStorage.removeItem('emailNavContext');
+        sessionStorage.setItem('messageDeleted', 'true');
+        showLoading('Returning to list...');
+        history.back();
+        return;
+    }
+
+    // Determine next message to show
+    let nextIndex;
+    if (currentIndex < messageIds.length) {
+        // Go to the message that's now at this index (was the next one)
+        nextIndex = currentIndex;
+    } else {
+        // We were at the end, go to the previous one
+        nextIndex = messageIds.length - 1;
+    }
+
+    // Update context and save
+    navContext.messageIds = messageIds;
+    navContext.currentIndex = nextIndex;
+    sessionStorage.setItem('emailNavContext', JSON.stringify(navContext));
+    sessionStorage.setItem('messageDeleted', 'true');
+
+    // Navigate to next message
+    navigateToMessage(messageIds[nextIndex]);
+}
+
+// Cancel auto-mark if user navigates away
+window.addEventListener('beforeunload', function() {
+    if (autoMarkAsReadTimeout) {
+        clearTimeout(autoMarkAsReadTimeout);
+    }
+});
+
+// Load current message status from API
+async function loadMessageStatus() {
+    try {
+        const response = await fetch(`/api/message/${MESSAGE_ID}/status`);
+        const result = await response.json();
+
+        if (!result.success) {
+            console.error('Error loading status:', result.error);
+            return;
+        }
+
+        messageStatus = {
+            is_read: result.data.is_read,
+            has_read_later: result.data.has_read_later
+        };
+
+        updateButtonStates();
+    } catch (error) {
+        console.error('Error loading message status:', error);
+    }
+}
+
+// Update button text and styling based on current status
+function updateButtonStates() {
+    const readBtn = document.getElementById('toggleReadBtn');
+    const readBtnText = document.getElementById('readBtnText');
+    const readLaterBtn = document.getElementById('toggleReadLaterBtn');
+    const readLaterBtnText = document.getElementById('readLaterBtnText');
+
+    // Read/Unread button
+    if (messageStatus.is_read) {
+        readBtnText.textContent = 'Mark as Unread';
+        readBtn.classList.remove('btn-read');
+        readBtn.classList.add('btn-unread');
+    } else {
+        readBtnText.textContent = 'Mark as Read';
+        readBtn.classList.remove('btn-unread');
+        readBtn.classList.add('btn-read');
+    }
+    readBtn.disabled = false;
+
+    // Read Later button
+    if (messageStatus.has_read_later) {
+        readLaterBtnText.textContent = 'Remove from Read Later';
+        readLaterBtn.classList.remove('btn-add-label');
+        readLaterBtn.classList.add('btn-remove');
+    } else {
+        readLaterBtnText.textContent = 'Add to Read Later';
+        readLaterBtn.classList.remove('btn-remove');
+        readLaterBtn.classList.add('btn-add-label');
+    }
+    readLaterBtn.disabled = false;
+}
+
+// Toggle read/unread status
+document.getElementById('toggleReadBtn').addEventListener('click', async function() {
+    if (messageStatus.is_read) {
+        await markAsUnread(MESSAGE_ID);
+    } else {
+        // Cancel auto-mark if user manually marks as read
+        if (autoMarkAsReadTimeout) {
+            clearTimeout(autoMarkAsReadTimeout);
+            autoMarkAsReadTimeout = null;
+        }
+        await markAsRead(MESSAGE_ID);
+    }
+    await loadMessageStatus();
+});
+
+// Toggle Read Later label
+document.getElementById('toggleReadLaterBtn').addEventListener('click', async function() {
+    if (messageStatus.has_read_later) {
+        await removeFromReadLater(MESSAGE_ID);
+    } else {
+        await addToReadLater(MESSAGE_ID);
+    }
+    await loadMessageStatus();
+});
+
+async function markAsRead(messageId) {
+    try {
+        showLoading('Marking as read...');
+        const response = await fetch(`/api/mark-read/${messageId}`, {
+            method: 'POST',
+        });
+        const data = await response.json();
+        hideLoading();
+
+        if (!data.success) {
+            alert('Failed to mark as read: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        hideLoading();
+        alert('Error marking as read: ' + error);
+    }
+}
+
+async function markAsUnread(messageId) {
+    try {
+        showLoading('Marking as unread...');
+        const response = await fetch(`/api/mark-unread/${messageId}`, {
+            method: 'POST',
+        });
+        const data = await response.json();
+        hideLoading();
+
+        if (!data.success) {
+            alert('Failed to mark as unread: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        hideLoading();
+        alert('Error marking as unread: ' + error);
+    }
+}
+
+async function addToReadLater(messageId) {
+    try {
+        showLoading('Adding to Read Later...');
+        const response = await fetch(`/api/add-read-later/${messageId}`, {
+            method: 'POST',
+        });
+        const data = await response.json();
+        hideLoading();
+
+        if (!data.success) {
+            alert('Failed to add to Read Later: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        hideLoading();
+        alert('Error adding to Read Later: ' + error);
+    }
+}
+
+async function removeFromReadLater(messageId) {
+    try {
+        showLoading('Removing from Read Later...');
+        const response = await fetch(`/api/remove-read-later/${messageId}`, {
+            method: 'POST',
+        });
+        const data = await response.json();
+        hideLoading();
+
+        if (data.success) {
+            // If we're viewing from Read Later, advance to next or go back
+            if (document.referrer.includes('/browse/read-later') ||
+                (navContext && navContext.listUrl && navContext.listUrl.includes('/browse/read-later'))) {
+                removeCurrentFromNavAndAdvance();
+            }
+        } else {
+            alert('Failed to remove from Read Later: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        hideLoading();
+        alert('Error removing from Read Later: ' + error);
+    }
+}
+
+async function deleteMessage(messageId) {
+    if (!confirm('Move this message to trash?')) return;
+
+    try {
+        showLoading('Moving to trash...');
+        const response = await fetch(`/api/delete/${messageId}`, {
+            method: 'POST',
+        });
+        const data = await response.json();
+
+        if (data.success) {
+            // Advance to next message or go back to list
+            removeCurrentFromNavAndAdvance();
+        } else {
+            hideLoading();
+            alert('Failed to delete message: ' + (data.error || 'Unknown error'));
+        }
+    } catch (error) {
+        hideLoading();
+        alert('Error deleting message: ' + error);
+    }
+}
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}Gmail Read Later{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <p class="subtitle">Choose how you want to browse your emails</p>
+</div>
+
+<div class="browse-options">
+    <a href="/browse/media-archive" class="browse-card">
+        <div class="browse-icon">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+        </div>
+        <h2>Browse Media Archive</h2>
+        <p>Navigate through your organized email hierarchy by topic and source</p>
+    </a>
+
+    <a href="/browse/read-later" class="browse-card">
+        <div class="browse-icon">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+            </svg>
+        </div>
+        <h2>Browse Read Later</h2>
+        <p>View all emails you've marked to read later</p>
+    </a>
+</div>
+
+<script>
+// Hide loading on page load
+window.addEventListener('DOMContentLoaded', function() {
+    hideLoading();
+});
+
+// Show loading when clicking browse cards
+document.addEventListener('click', function(e) {
+    const card = e.target.closest('.browse-card');
+    if (card) {
+        e.preventDefault();
+        showLoading('Loading emails...');
+        // Small delay to ensure loading overlay is visible before navigation
+        setTimeout(function() {
+            window.location.href = card.href;
+        }, 50);
+    }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,90 @@
+"""
+Application Configuration Module
+
+This module centralizes all configuration settings and environment variables
+for the Gmail Read Later application. It provides a single source of truth
+for configuration values that are used across multiple modules.
+
+Environment Variables:
+    FLASK_SECRET_KEY: Secret key for Flask session management
+    FLASK_DEBUG: Enable/disable Flask debug mode
+    MEDIA_ARCHIVE_LABEL: Name of the Gmail label for media archive
+    READ_LATER_LABEL: Name of the Gmail label for read later items
+    APP_LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR)
+    GMAIL_API_TIMEOUT: Timeout in seconds for Gmail API requests
+    GMAIL_MAX_RETRIES: Maximum number of retry attempts for failed API calls
+    GMAIL_CACHE_TTL: Cache time-to-live in seconds
+"""
+
+import os
+from dotenv import load_dotenv
+
+# Load environment variables from .env file
+load_dotenv()
+
+
+class Config:
+    """
+    Application configuration class.
+
+    This class loads and validates all configuration settings from environment
+    variables. It provides typed access to configuration values and sensible
+    defaults for all settings.
+    """
+
+    # Flask Configuration
+    SECRET_KEY = os.getenv("FLASK_SECRET_KEY", "dev-secret-key-change-in-production")
+    FLASK_DEBUG = os.getenv("FLASK_DEBUG", "False").lower() == "true"
+    PORT = int(os.getenv("PORT", "5000"))
+
+    # Gmail Label Configuration
+    MEDIA_ARCHIVE_LABEL = os.getenv("MEDIA_ARCHIVE_LABEL", "Media Archive")
+    READ_LATER_LABEL = os.getenv("READ_LATER_LABEL", "Read Later")
+
+    # Logging Configuration
+    LOG_LEVEL = os.getenv("APP_LOG_LEVEL", "INFO")
+
+    # Gmail API Configuration
+    GMAIL_API_TIMEOUT = int(os.getenv("GMAIL_API_TIMEOUT", "60"))
+    GMAIL_MAX_RETRIES = int(os.getenv("GMAIL_MAX_RETRIES", "5"))
+    GMAIL_CACHE_TTL = int(
+        os.getenv("GMAIL_CACHE_TTL", "900")
+    )  # 15 minutes (900 seconds)
+
+    @classmethod
+    def validate(cls):
+        """
+        Validate configuration settings.
+
+        Raises:
+            ValueError: If any required configuration is invalid
+        """
+        if cls.GMAIL_API_TIMEOUT <= 0:
+            raise ValueError("GMAIL_API_TIMEOUT must be positive")
+        if cls.GMAIL_MAX_RETRIES < 0:
+            raise ValueError("GMAIL_MAX_RETRIES must be non-negative")
+        if cls.GMAIL_CACHE_TTL < 0:
+            raise ValueError("GMAIL_CACHE_TTL must be non-negative")
+
+    @classmethod
+    def get_summary(cls):
+        """
+        Get a summary of current configuration (for logging).
+
+        Returns:
+            dict: Configuration summary (without sensitive values)
+        """
+        return {
+            "debug": cls.FLASK_DEBUG,
+            "port": cls.PORT,
+            "media_archive_label": cls.MEDIA_ARCHIVE_LABEL,
+            "read_later_label": cls.READ_LATER_LABEL,
+            "log_level": cls.LOG_LEVEL,
+            "gmail_timeout": cls.GMAIL_API_TIMEOUT,
+            "gmail_retries": cls.GMAIL_MAX_RETRIES,
+            "cache_ttl": cls.GMAIL_CACHE_TTL,
+        }
+
+
+# Validate configuration on module load
+Config.validate()

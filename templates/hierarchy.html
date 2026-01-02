@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% from "macros.html" import message_card, bulk_action_bar, selection_controls %}
+
+{% block title %}{{ current_label }}{% endblock %}
+
+{% block content %}
+<div class="breadcrumb">
+    <a href="/">Home</a>
+    {% for crumb in breadcrumbs %}
+        <span class="breadcrumb-separator">›</span>
+        <a href="/hierarchy/{{ crumb.path }}">{{ crumb.name }}</a>
+    {% endfor %}
+</div>
+
+<div class="page-header">
+    <h1>{{ breadcrumbs[-1].name if breadcrumbs else current_label }}</h1>
+
+    {% if messages %}
+    <div class="controls">
+        <div class="sort-controls">
+            <select id="sortBy" class="control-select">
+                <option value="date">Sort by Date</option>
+                <option value="sender">Sort by Sender</option>
+                <option value="subject">Sort by Subject</option>
+            </select>
+            <button id="toggleOrder" class="control-btn" title="Toggle sort order">↕</button>
+        </div>
+
+        <div id="senderFilterContainer" class="filter-controls"></div>
+
+        <div class="view-controls">
+            <button id="groupBySender" class="control-btn">Group by Sender</button>
+            <button id="randomEmail" class="control-btn">Random</button>
+            <button id="toggleSelect" class="control-btn">Select</button>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Sub-folders Section -->
+{% if children %}
+<div class="folders-section">
+    <h2>{{ children|length }} Folder{{ 's' if children|length != 1 else '' }}</h2>
+    <div class="folders-grid">
+        {% for child in children %}
+        <a href="/hierarchy/{{ child.name }}" class="folder-card">
+            <div class="folder-icon">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                </svg>
+            </div>
+            <div class="folder-name">{{ child.short_name }}</div>
+            <div class="folder-count">
+                {{ child.message_count }} Email{{ 's' if child.message_count != 1 else '' }}{% if child.unread_count > 0 %} ({{ child.unread_count }} Unread){% endif %}
+                {% if child.subfolder_count > 0 %}
+                <span class="folder-subfolder-count"> • {{ child.subfolder_count }} Folder{{ 's' if child.subfolder_count != 1 else '' }}</span>
+                {% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<!-- Selection Controls (hidden by default) -->
+{{ selection_controls() }}
+
+<!-- Emails Section -->
+{% if messages %}
+<div class="emails-section">
+    {% set unread_count = messages|selectattr('is_unread')|list|length %}
+    <h2>{{ messages|length }} Email{{ 's' if messages|length != 1 else '' }}{% if unread_count > 0 %} ({{ unread_count }} Unread){% endif %}</h2>
+    <div id="messageList" class="message-list">
+        {% for message in messages %}
+        {{ message_card(message) }}
+        {% endfor %}
+    </div>
+</div>
+{% elif not children %}
+<div class="empty-state">
+    <p>No folders or emails at this level.</p>
+</div>
+{% endif %}
+
+<!-- Fixed Bottom Bulk Action Bar (appears when items selected) -->
+{{ bulk_action_bar() }}
+
+<script src="{{ url_for('static', filename='js/message-management.js') }}"></script>
+<script>
+// Initialize on page load
+window.addEventListener('DOMContentLoaded', function() {
+    hideLoading();
+    initializeMessageManagement({
+        readLaterLabel: '{{ read_later_label|default("Read Later") }}'
+    });
+});
+
+// Show loading when navigating to folders or message links
+document.addEventListener('click', function(e) {
+    const link = e.target.closest('a');
+    if (link && (link.classList.contains('folder-card') || link.classList.contains('message-subject'))) {
+        showLoading('Loading...');
+    }
+});
+</script>
+{% endblock %}
