@@ -58,6 +58,11 @@ def sanitize_html(html_content: str) -> str:
     if not html_content:
         return ""
 
+    # Remove <style> and <script> tags and their contents entirely
+    # (bleach.clean with strip=True removes tags but leaves content as text)
+    html_content = re.sub(r'<style[^>]*>.*?</style>', '', html_content, flags=re.IGNORECASE | re.DOTALL)
+    html_content = re.sub(r'<script[^>]*>.*?</script>', '', html_content, flags=re.IGNORECASE | re.DOTALL)
+
     return bleach.clean(
         html_content,
         tags=ALLOWED_TAGS,
