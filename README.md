@@ -238,6 +238,30 @@ done
 
 See `static/icons/ICONS_NEEDED.md` for complete icon requirements.
 
+### Auto-Start Server (macOS)
+
+Install as a background service so the server starts automatically on login:
+
+```bash
+./scripts/install-service.sh
+```
+
+This creates a launchd service that:
+- Starts automatically on login
+- Runs silently in the background
+- Restarts if it crashes
+- Logs to `logs/server.log`
+
+**Service management:**
+```bash
+./scripts/status.sh              # Check if running
+./scripts/uninstall-service.sh   # Remove service
+
+# Or use launchctl directly:
+launchctl unload ~/Library/LaunchAgents/com.gmail-readlater.plist  # Stop
+launchctl load ~/Library/LaunchAgents/com.gmail-readlater.plist    # Start
+```
+
 ## Project Structure
 
 ```
@@ -267,6 +291,11 @@ GmailReadLaterApp/
 │   ├── js/
 │   │   └── message-management.js  # Frontend JavaScript
 │   └── icons/             # PWA icons (you create these)
+├── scripts/
+│   ├── install-service.sh # Install macOS background service
+│   ├── uninstall-service.sh
+│   └── status.sh          # Check service status
+├── logs/                   # Server logs (auto-created)
 └── docs/
     ├── ARCHITECTURE.md    # System architecture
     ├── GMAIL_SETUP.md     # Gmail API setup guide

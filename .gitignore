@@ -12,6 +12,7 @@ env/
 .env
 *.json
 !package.json
+!static/manifest.json
 
 # IDE
 .idea/
@@ -30,3 +31,4 @@ instance/
 
 # Logs
 *.log
+logs/
