@@ -1,12 +1,41 @@
 """
-Custom exceptions for the Gmail Read Later application.
+Custom Exceptions and Error Messages Module
 
-This module defines application-specific exceptions for better error handling
-and more informative error messages.
+This module defines application-specific exceptions and centralized error
+messages for the Gmail Read Later application. It provides a hierarchy of
+exception classes that map to HTTP status codes for consistent API responses.
+
+Exception Hierarchy:
+    GmailAppError (base)
+    ├── ValidationError (400 Bad Request)
+    ├── AuthenticationError (401 Unauthorized)
+    ├── NotFoundError (404 Not Found)
+    └── GmailAPIError (502 Bad Gateway)
+
+Usage:
+    from exceptions import ValidationError, ErrorMessages
+
+    if not message_ids:
+        raise ValidationError(ErrorMessages.NO_MESSAGE_IDS)
+
+API Error Handling:
+    All exceptions in this module include:
+    - message: Human-readable error description
+    - status_code: HTTP status code for API responses
+
+    The Flask app catches these exceptions and returns standardized
+    JSON error responses with the appropriate HTTP status code.
+
+Example:
+    >>> from exceptions import GmailAppError, ValidationError
+    >>> try:
+    ...     raise ValidationError("Invalid input")
+    ... except GmailAppError as e:
+    ...     print(f"Error {e.status_code}: {e.message}")
+    Error 400: Invalid input
 """
 
 
-# Standardized error messages
 class ErrorMessages:
     """Centralized error messages for consistent user-facing errors."""
 

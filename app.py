@@ -1,3 +1,46 @@
+"""
+Gmail Read Later App - Flask Web Application
+
+This module provides the main Flask application for browsing and managing Gmail
+emails. It serves as the entry point and handles all HTTP routing, request
+processing, and response formatting.
+
+Features:
+    - Hierarchical label navigation for organized email browsing
+    - Read Later email list management
+    - Individual email viewing with HTML content rendering
+    - Single and bulk operations for email management
+    - RESTful API endpoints for frontend interactions
+
+Routes:
+    Page Routes:
+        GET /                           - Home page with browse options
+        GET /browse/<browse_type>       - Browse Media Archive or Read Later
+        GET /hierarchy/<label_path>     - Hierarchical label navigation
+        GET /message/<message_id>       - View individual email
+
+    API Routes (Single Operations):
+        POST /api/mark-read/<message_id>        - Mark as read
+        POST /api/mark-unread/<message_id>      - Mark as unread
+        POST /api/add-read-later/<message_id>   - Add Read Later label
+        POST /api/remove-read-later/<message_id> - Remove Read Later label
+        POST /api/delete/<message_id>           - Delete (trash) message
+        GET  /api/message/<message_id>/status   - Get read/label status
+
+    API Routes (Bulk Operations):
+        POST /api/bulk/mark-read    - Bulk mark as read
+        POST /api/bulk/mark-unread  - Bulk mark as unread
+        POST /api/bulk/add-label    - Bulk add label
+        POST /api/bulk/remove-label - Bulk remove label
+        POST /api/bulk/delete       - Bulk delete (trash)
+
+Usage:
+    python app.py
+
+    The application runs on http://127.0.0.1:5000 by default.
+    Configure via environment variables (see config.py).
+"""
+
 import os
 from functools import wraps
 from typing import Callable, List

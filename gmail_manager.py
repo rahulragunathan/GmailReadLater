@@ -1,3 +1,66 @@
+"""
+Gmail Manager Module - Core Email Operations
+
+This module provides the primary interface for interacting with the Gmail API.
+It handles all email operations including fetching, parsing, modifying, and
+organizing messages and labels.
+
+Key Components:
+    GmailManager: Main class for Gmail API interactions
+    CacheStore: TTL-based cache for reducing API calls
+    retry_with_backoff: Decorator for automatic retry with exponential backoff
+    sanitize_html: Security function to clean email HTML content
+
+Features:
+    Label Management:
+        - Get all labels with caching
+        - Navigate hierarchical label structures
+        - Get label details including message counts
+
+    Message Operations:
+        - Fetch message details with full HTML content
+        - Get lightweight message summaries for list views
+        - Mark messages as read/unread
+        - Add/remove labels from messages
+        - Delete (trash) messages
+
+    Bulk Operations:
+        - Execute operations on multiple messages
+        - Returns detailed success/failure results
+
+    Performance:
+        - Multi-level caching (labels, messages, summaries)
+        - Configurable TTL for cache entries
+        - Automatic retry with exponential backoff
+        - Rate limit handling (HTTP 429)
+
+    Security:
+        - HTML sanitization using bleach library
+        - Style/script tag removal to prevent CSS injection
+        - Allowed tags whitelist for safe rendering
+
+Configuration:
+    DEFAULT_REQUEST_TIMEOUT: 30 seconds
+    DEFAULT_MAX_RETRIES: 3 attempts
+    DEFAULT_CACHE_TTL: 300 seconds (5 minutes)
+    MAX_PAGE_SIZE: 500 messages per API request
+
+Example:
+    >>> from gmail_auth import GmailAuthenticator
+    >>> from gmail_manager import GmailManager
+    >>>
+    >>> auth = GmailAuthenticator()
+    >>> service = auth.get_service()
+    >>> manager = GmailManager(service)
+    >>>
+    >>> # Get messages from a label
+    >>> messages = manager.get_label_messages("Read Later")
+    >>> summaries = manager.get_message_summaries(messages)
+    >>>
+    >>> # Mark a message as read
+    >>> manager.mark_as_read(message_id)
+"""
+
 import base64
 import os
 import re

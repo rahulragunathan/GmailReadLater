@@ -1,3 +1,38 @@
+"""
+Gmail OAuth 2.0 Authentication Module
+
+This module handles OAuth 2.0 authentication with the Gmail API, including
+credential management, token storage, and automatic token refresh.
+
+Authentication Flow:
+    1. On first run, initiates OAuth 2.0 flow via browser
+    2. User grants permission to access Gmail
+    3. Credentials are saved to token.json for future use
+    4. On subsequent runs, loads saved credentials
+    5. Automatically refreshes expired tokens when possible
+
+Security:
+    - Credentials stored in JSON format (token.json)
+    - Never commit credentials or tokens to version control
+    - Tokens are automatically refreshed when expired
+    - Uses OAuth 2.0 with minimal required scopes
+
+Required Files:
+    - credentials.json: OAuth 2.0 client credentials from Google Cloud Console
+    - token.json: Auto-generated file storing user authentication tokens
+
+Environment:
+    This module uses the gmail.modify scope which allows:
+    - Reading email content and metadata
+    - Modifying labels (adding/removing)
+    - Moving emails to trash
+
+Example:
+    >>> auth = GmailAuthenticator()
+    >>> service = auth.get_service()
+    >>> # Use service for Gmail API calls
+"""
+
 import json
 import os
 from google.auth.transport.requests import Request

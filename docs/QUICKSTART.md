@@ -98,8 +98,9 @@ PORT=8000 python app.py
 
 ## Next Steps
 
-- Read [README.md](README.md) for full documentation
+- Read [README.md](../README.md) for full documentation
 - Check [MOCKUPS.md](MOCKUPS.md) to see what the UI looks like
+- Review [ARCHITECTURE.md](ARCHITECTURE.md) to understand the system design
 - Customize the app by editing templates and CSS
 
 ## Daily Usage

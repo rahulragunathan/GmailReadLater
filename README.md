@@ -2,6 +2,16 @@
 
 A local Python web application for browsing and managing your Gmail emails. Navigate through hierarchical label structures, manage "Read Later" emails, and perform bulk operations with an intuitive interface.
 
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [Quick Start Guide](docs/QUICKSTART.md) | Get up and running in 5 minutes |
+| [Gmail API Setup](docs/GMAIL_SETUP.md) | Detailed Gmail API configuration |
+| [Architecture](docs/ARCHITECTURE.md) | System design and component overview |
+| [Conda Setup](docs/CONDA_SETUP.md) | Conda environment management |
+| [UI Mockups](docs/MOCKUPS.md) | Visual interface documentation |
+
 ## Features
 
 ### Navigation & Browsing
@@ -202,21 +212,32 @@ GmailReadLaterApp/
 ├── app.py                 # Flask application and routes
 ├── gmail_auth.py          # Gmail API authentication
 ├── gmail_manager.py       # Email fetching and management
+├── config.py              # Configuration management
+├── exceptions.py          # Custom exceptions
+├── logger.py              # Logging setup
 ├── requirements.txt       # Python dependencies
 ├── .env                   # Environment configuration
 ├── .env.example           # Example environment config
 ├── credentials.json       # Gmail API credentials (you create this)
-├── token.json            # OAuth token (auto-generated)
+├── token.json             # OAuth token (auto-generated)
 ├── templates/
-│   ├── base.html         # Base template
-│   ├── index.html        # Home page (browse options)
-│   ├── hierarchy.html    # Hierarchical navigation
-│   ├── label.html        # Email list with controls
-│   ├── message.html      # Individual email view
-│   └── error.html        # Error page
-└── static/
-    └── css/
-        └── style.css     # Complete styling
+│   ├── base.html          # Base template
+│   ├── index.html         # Home page (browse options)
+│   ├── hierarchy.html     # Hierarchical navigation
+│   ├── macros.html        # Reusable Jinja2 macros
+│   ├── message.html       # Individual email view
+│   └── error.html         # Error page
+├── static/
+│   ├── css/
+│   │   └── style.css      # Complete styling
+│   └── js/
+│       └── message-management.js  # Frontend JavaScript
+└── docs/
+    ├── ARCHITECTURE.md    # System architecture
+    ├── GMAIL_SETUP.md     # Gmail API setup guide
+    ├── QUICKSTART.md      # Quick start guide
+    ├── CONDA_SETUP.md     # Conda environment setup
+    └── MOCKUPS.md         # UI mockups
 ```
 
 ## API Routes
