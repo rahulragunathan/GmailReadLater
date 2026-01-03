@@ -128,3 +128,13 @@ python app.py
 ```
 
 Open http://127.0.0.1:5000 and start reading!
+
+## Optional: Install as Desktop App
+
+Install as a PWA for a native app experience:
+
+1. Open `http://127.0.0.1:5000` in Chrome or Edge
+2. Click the install icon in the address bar (⊕) or Menu → "Install Gmail Read Later"
+3. The app appears in your Dock/Start Menu
+
+To add a custom icon, see the PWA section in [README.md](../README.md#install-as-desktop-app-pwa).

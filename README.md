@@ -39,6 +39,7 @@ A local Python web application for browsing and managing your Gmail emails. Navi
 - **Fixed bottom action bar** - Easy access to bulk actions
 - **Full HTML email rendering** - View emails as intended
 - **Local and secure** - Runs on your machine with OAuth 2.0 authentication
+- **PWA support** - Install as a standalone app on macOS, Windows, or mobile
 
 ## Prerequisites
 
@@ -205,6 +206,38 @@ Choose your browsing mode:
 - **Read emails**: Normal weight subject line with lighter text
 - **Bulk action bar**: Appears at bottom when emails are selected
 
+## Install as Desktop App (PWA)
+
+The app can be installed as a Progressive Web App for a native-like experience.
+
+### macOS / Windows / Linux
+
+1. Start the Flask server: `python app.py`
+2. Open `http://127.0.0.1:5000` in Chrome or Edge
+3. Click the install icon in the address bar (or Menu → "Install Gmail Read Later")
+4. The app will appear in your Dock/Start Menu as a standalone window
+
+### Custom App Icon
+
+To use a custom icon, create PNG files in `static/icons/`:
+
+| File | Size | Purpose |
+|------|------|---------|
+| `icon-192.png` | 192x192 | Required for PWA install |
+| `icon-512.png` | 512x512 | Required for PWA splash |
+| `icon-180.png` | 180x180 | Apple touch icon |
+
+Generate all sizes from a 512x512 source using ImageMagick:
+
+```bash
+brew install imagemagick  # macOS
+for size in 72 96 128 144 152 180 192 384 512; do
+    convert source-512.png -resize ${size}x${size} static/icons/icon-${size}.png
+done
+```
+
+See `static/icons/ICONS_NEEDED.md` for complete icon requirements.
+
 ## Project Structure
 
 ```
@@ -228,10 +261,12 @@ GmailReadLaterApp/
 │   ├── message.html       # Individual email view
 │   └── error.html         # Error page
 ├── static/
+│   ├── manifest.json      # PWA manifest
 │   ├── css/
 │   │   └── style.css      # Complete styling
-│   └── js/
-│       └── message-management.js  # Frontend JavaScript
+│   ├── js/
+│   │   └── message-management.js  # Frontend JavaScript
+│   └── icons/             # PWA icons (you create these)
 └── docs/
     ├── ARCHITECTURE.md    # System architecture
     ├── GMAIL_SETUP.md     # Gmail API setup guide
