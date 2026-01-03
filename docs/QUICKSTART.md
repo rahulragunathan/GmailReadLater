@@ -5,8 +5,8 @@ Get your Gmail Read Later App running in 5 minutes!
 ## Prerequisites Checklist
 
 - [ ] Python 3.8 or higher installed
-- [ ] Gmail account with "Read Later" label structure
-- [ ] Google Cloud project created (see GMAIL_SETUP.md)
+- [ ] Gmail account
+- [ ] Google Cloud project created (see [GMAIL_SETUP.md](GMAIL_SETUP.md))
 
 ## Setup Steps
 
@@ -39,16 +39,25 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 
 Copy the output and paste it as `FLASK_SECRET_KEY` in `.env`.
 
-### 4. Organize Gmail Labels
+### 4. Set Up Gmail Labels (Optional)
 
-Make sure your Gmail has this structure:
+The app supports two browsing modes. Create labels as needed:
 
+**Read Later** (flat label for bookmarking):
 ```
-Read Later/
-  ├── Read Later/Newsletter1
-  ├── Read Later/Newsletter2
-  └── Read Later/Newsletter3
+Read Later
 ```
+Simply create a label called "Read Later" and apply it to emails you want to read later.
+
+**Media Archive** (hierarchical browsing - optional):
+```
+Media Archive
+├── Media Archive/Tech
+│   └── Media Archive/Tech/Newsletters
+├── Media Archive/News
+└── Media Archive/Personal
+```
+Create nested labels for organized hierarchical browsing.
 
 ### 5. Start the App
 
@@ -74,17 +83,17 @@ python app.py
 ## Verify It's Working
 
 You should see:
-- ✅ Home page with your email groups
-- ✅ Click a group to see emails
-- ✅ Click an email to read it
-- ✅ Archive/Delete buttons work
+- Home page with two browse options (Media Archive and Read Later)
+- Click "Browse Read Later" to see emails with that label
+- Click an email to view it
+- Action buttons work (Mark as Read/Unread, Read Later toggle, Delete)
 
 ## Troubleshooting
 
-**No email groups showing?**
-- Check your Gmail label structure
-- Verify labels start with "Read Later/"
-- Make sure you have emails with those labels
+**No emails showing?**
+- Ensure you have a "Read Later" or "Media Archive" label in Gmail
+- Apply these labels to some emails
+- Check the label names match your `.env` configuration
 
 **Can't authenticate?**
 - Delete `token.json` and try again

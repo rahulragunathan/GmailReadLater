@@ -56,43 +56,47 @@ This guide walks you through setting up Gmail API credentials for the Gmail Read
 
 ## Step 6: Set Up Gmail Labels
 
-For the app to work properly, organize your Gmail labels like this:
+The app supports two browsing modes. Set up labels based on how you want to use it:
 
-### Create the parent label:
+### Option A: Read Later (Simple Bookmarking)
+
+Create a single label for bookmarking emails:
 
 1. Open Gmail
 2. In the left sidebar, scroll down and click "Create new label"
 3. Name it "Read Later"
 4. Click "Create"
 
-### Create sub-labels for each subscription:
+Apply this label to any email you want to read later. The app shows all emails with this label in a flat list.
 
-1. Click "Create new label" again
-2. Name it with the parent prefix, e.g., "Read Later/Tech Newsletter"
-3. Check "Nest label under" and select "Read Later"
-4. Click "Create"
+### Option B: Media Archive (Hierarchical Organization)
 
-Repeat for each subscription or mailing list.
+Create a nested label structure for organized browsing:
 
-### Example structure:
+1. Create the parent label "Media Archive"
+2. Create child labels using the format "Media Archive/Category"
+3. Create deeper levels like "Media Archive/Category/Subcategory"
 
+Example structure:
 ```
-📁 Read Later
-  📄 Read Later/Morning Brew
-  📄 Read Later/Tech Crunch
-  📄 Read Later/Hacker News Digest
-  📄 Read Later/Product Hunt
-  📄 Read Later/Dev Weekly
+Media Archive
+├── Media Archive/Tech
+│   ├── Media Archive/Tech/Newsletters
+│   └── Media Archive/Tech/Blogs
+├── Media Archive/News
+│   ├── Media Archive/News/Climate
+│   └── Media Archive/News/Local
+└── Media Archive/Entertainment
 ```
 
-### Applying labels:
+### Applying labels automatically:
 
-You can manually apply labels or set up Gmail filters to automatically label incoming emails:
+Set up Gmail filters to automatically label incoming emails:
 
 1. In Gmail, click the search box and enter criteria (e.g., `from:newsletter@example.com`)
 2. Click the down arrow in the search box
 3. Click "Create filter"
-4. Check "Apply the label" and select your sub-label
+4. Check "Apply the label" and select your label
 5. Optionally check "Also apply filter to matching conversations"
 6. Click "Create filter"
 
@@ -111,7 +115,7 @@ python app.py
    - Click "Go to Gmail Read Later App (unsafe)"
    - This warning appears because the app is in testing mode and only for your personal use
 4. Review the permissions:
-   - Read, compose, send, and permanently delete all your email from Gmail
+   - The app requests `gmail.modify` scope which allows reading emails, modifying labels, and moving emails to trash
 5. Click "Continue"
 6. You should see "The authentication flow has completed"
 7. Close the browser tab and return to the app
