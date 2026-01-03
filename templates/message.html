@@ -8,19 +8,6 @@
 <div class="page-header">
     <div class="header-nav">
         <a href="javascript:history.back()" class="back-link" onclick="showLoading('Loading...')">← Back to list</a>
-        <div class="message-nav" id="messageNav" style="display: none;">
-            <button id="prevBtn" class="nav-btn" title="Previous email" disabled>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="15 18 9 12 15 6"></polyline>
-                </svg>
-            </button>
-            <span id="navPosition" class="nav-position"></span>
-            <button id="nextBtn" class="nav-btn" title="Next email" disabled>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-            </button>
-        </div>
     </div>
     <h1>{{ message.subject or '(No Subject)' }}</h1>
     <div class="message-meta">
@@ -52,6 +39,20 @@
         </svg>
         Delete
     </button>
+
+    <div class="message-nav" id="messageNav" style="display: none;">
+        <button id="prevBtn" class="nav-btn" title="Previous email" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+        </button>
+        <span id="navPosition" class="nav-position"></span>
+        <button id="nextBtn" class="nav-btn" title="Next email" disabled>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+        </button>
+    </div>
 </div>
 
 <div class="message-body">
