@@ -76,6 +76,9 @@ from datetime import datetime
 import bleach
 
 
+# Module-level logger for retry decorator
+_module_logger = AppLogger("gmail_manager").get_logger()
+
 # API and retry configuration constants
 DEFAULT_REQUEST_TIMEOUT = 30
 DEFAULT_MAX_RETRIES = 3
@@ -87,24 +90,75 @@ MAX_PAGE_SIZE = 500  # Gmail API max per request
 
 # HTML sanitization configuration for email content
 ALLOWED_TAGS = [
-    'a', 'abbr', 'acronym', 'address', 'b', 'big', 'blockquote', 'br',
-    'center', 'cite', 'code', 'col', 'colgroup', 'dd', 'del', 'dfn', 'dir',
-    'div', 'dl', 'dt', 'em', 'font', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-    'hr', 'i', 'img', 'ins', 'kbd', 'li', 'ol', 'p', 'pre', 'q', 's', 'samp',
-    'small', 'span', 'strike', 'strong', 'sub', 'sup', 'table', 'tbody',
-    'td', 'tfoot', 'th', 'thead', 'tr', 'tt', 'u', 'ul', 'var',
+    "a",
+    "abbr",
+    "acronym",
+    "address",
+    "b",
+    "big",
+    "blockquote",
+    "br",
+    "center",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "dd",
+    "del",
+    "dfn",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "font",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "img",
+    "ins",
+    "kbd",
+    "li",
+    "ol",
+    "p",
+    "pre",
+    "q",
+    "s",
+    "samp",
+    "small",
+    "span",
+    "strike",
+    "strong",
+    "sub",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "tt",
+    "u",
+    "ul",
+    "var",
 ]
 
 ALLOWED_ATTRIBUTES = {
-    '*': ['class', 'id', 'style', 'title', 'dir', 'lang'],
-    'a': ['href', 'target', 'rel'],
-    'img': ['src', 'alt', 'width', 'height'],
-    'table': ['border', 'cellpadding', 'cellspacing', 'width', 'align'],
-    'td': ['colspan', 'rowspan', 'width', 'height', 'align', 'valign'],
-    'th': ['colspan', 'rowspan', 'width', 'height', 'align', 'valign'],
-    'col': ['width', 'span'],
-    'colgroup': ['span'],
-    'font': ['color', 'face', 'size'],
+    "*": ["class", "id", "style", "title", "dir", "lang"],
+    "a": ["href", "target", "rel"],
+    "img": ["src", "alt", "width", "height"],
+    "table": ["border", "cellpadding", "cellspacing", "width", "align"],
+    "td": ["colspan", "rowspan", "width", "height", "align", "valign"],
+    "th": ["colspan", "rowspan", "width", "height", "align", "valign"],
+    "col": ["width", "span"],
+    "colgroup": ["span"],
+    "font": ["color", "face", "size"],
 }
 
 
@@ -123,19 +177,23 @@ def sanitize_html(html_content: str) -> str:
 
     # Remove <style> and <script> tags and their contents entirely
     # (bleach.clean with strip=True removes tags but leaves content as text)
-    html_content = re.sub(r'<style[^>]*>.*?</style>', '', html_content, flags=re.IGNORECASE | re.DOTALL)
-    html_content = re.sub(r'<script[^>]*>.*?</script>', '', html_content, flags=re.IGNORECASE | re.DOTALL)
+    html_content = re.sub(
+        r"<style[^>]*>.*?</style>", "", html_content, flags=re.IGNORECASE | re.DOTALL
+    )
+    html_content = re.sub(
+        r"<script[^>]*>.*?</script>", "", html_content, flags=re.IGNORECASE | re.DOTALL
+    )
 
     return bleach.clean(
-        html_content,
-        tags=ALLOWED_TAGS,
-        attributes=ALLOWED_ATTRIBUTES,
-        strip=True
+        html_content, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRIBUTES, strip=True
     )
 
 
 class CacheStore:
-    """Generic cache store with TTL support."""
+    """Generic cache store with TTL support and automatic cleanup."""
+
+    # Clean expired entries every N set operations (on average)
+    _CLEANUP_FREQUENCY = 10
 
     def __init__(self, ttl: int):
         """
@@ -147,6 +205,7 @@ class CacheStore:
         self._data: Dict[str, Any] = {}
         self._timestamps: Dict[str, datetime] = {}
         self.ttl = ttl
+        self._operation_count = 0
 
     def get(self, key: str) -> Optional[Any]:
         """Get item from cache if valid."""
@@ -158,9 +217,15 @@ class CacheStore:
         return self._data[key]
 
     def set(self, key: str, value: Any):
-        """Set item in cache."""
+        """Set item in cache with automatic periodic cleanup."""
         self._data[key] = value
         self._timestamps[key] = datetime.now()
+
+        # Periodically clean expired entries
+        self._operation_count += 1
+        if self._operation_count >= self._CLEANUP_FREQUENCY:
+            self._operation_count = 0
+            self._clean_expired()
 
     def remove(self, key: str):
         """Remove item from cache."""
@@ -174,9 +239,9 @@ class CacheStore:
         age = (datetime.now() - self._timestamps[key]).total_seconds()
         return age < self.ttl
 
-    def clean_expired(self) -> int:
+    def _clean_expired(self) -> int:
         """Remove expired items and return count of removed items."""
-        expired = [k for k in self._timestamps if not self._is_valid(k)]
+        expired = [k for k in list(self._timestamps.keys()) if not self._is_valid(k)]
         for key in expired:
             self.remove(key)
         return len(expired)
@@ -259,57 +324,52 @@ def retry_with_backoff(
             delay = initial_delay
             last_exception = None
 
-            # Get logger from self if it's a method
-            logger = None
-            if args and hasattr(args[0], "logger"):
-                logger = args[0].logger
-
             for attempt in range(max_retries + 1):
                 try:
                     return func(*args, **kwargs)
                 except (ssl.SSLError, socket.timeout, ConnectionError, OSError) as e:
                     last_exception = e
                     if attempt < max_retries:
-                        if logger:
-                            logger.warning(
-                                f"Attempt {attempt + 1}/{max_retries + 1} failed for {func.__name__}: {type(e).__name__}: {str(e)}"
-                            )
-                            logger.info(f"Retrying in {delay:.1f} seconds...")
+                        _module_logger.warning(
+                            f"Attempt {attempt + 1}/{max_retries + 1} failed for "
+                            f"{func.__name__}: {type(e).__name__}: {str(e)}"
+                        )
+                        _module_logger.info(f"Retrying in {delay:.1f} seconds...")
                         time.sleep(delay)
                         delay *= backoff_factor
                     else:
-                        if logger:
-                            logger.error(
-                                f"All {max_retries + 1} attempts failed for {func.__name__}: {type(e).__name__}: {str(e)}"
-                            )
+                        _module_logger.error(
+                            f"All {max_retries + 1} attempts failed for "
+                            f"{func.__name__}: {type(e).__name__}: {str(e)}"
+                        )
                         raise
                 except HttpError as e:
                     # For HTTP errors, only retry on 5xx server errors or rate limiting
                     if e.resp.status >= 500 or e.resp.status == 429:
                         last_exception = e
                         if attempt < max_retries:
-                            if logger:
-                                logger.warning(
-                                    f"Attempt {attempt + 1}/{max_retries + 1} failed for {func.__name__}: HTTP {e.resp.status}"
-                                )
-                                logger.info(f"Retrying in {delay:.1f} seconds...")
+                            _module_logger.warning(
+                                f"Attempt {attempt + 1}/{max_retries + 1} failed for "
+                                f"{func.__name__}: HTTP {e.resp.status}"
+                            )
+                            _module_logger.info(f"Retrying in {delay:.1f} seconds...")
                             time.sleep(delay)
                             delay *= backoff_factor
                         else:
-                            if logger:
-                                logger.error(
-                                    f"All {max_retries + 1} attempts failed for {func.__name__}: HTTP {e.resp.status}"
-                                )
+                            _module_logger.error(
+                                f"All {max_retries + 1} attempts failed for "
+                                f"{func.__name__}: HTTP {e.resp.status}"
+                            )
                             raise
                     else:
                         # Don't retry client errors (4xx except 429)
                         raise
                 except Exception as e:
                     # Don't retry other exceptions
-                    if logger:
-                        logger.error(
-                            f"Non-retryable error in {func.__name__}: {type(e).__name__}: {str(e)}"
-                        )
+                    _module_logger.error(
+                        f"Non-retryable error in {func.__name__}: "
+                        f"{type(e).__name__}: {str(e)}"
+                    )
                     raise
 
             # This should never be reached, but just in case
@@ -357,22 +417,24 @@ class GmailManager:
             f"GmailManager initialized with timeout: {request_timeout}s, max retries: {max_retries}, cache TTL: {cache_ttl}s"
         )
 
-    def _invalidate_message_cache(self, message_id: str):
-        """Invalidate cache for a specific message after modification"""
-        invalidated = False
-        if self._message_cache.contains(message_id):
+    def _invalidate_caches(
+        self, message_id: str = None, clear_label_counts: bool = True
+    ):
+        """
+        Invalidate relevant caches after message modifications.
+
+        Args:
+            message_id: If provided, invalidates message and summary cache for this ID
+            clear_label_counts: If True, clears all cached label counts
+        """
+        if message_id:
             self._message_cache.remove(message_id)
-            invalidated = True
-        if self._summary_cache.contains(message_id):
             self._summary_cache.remove(message_id)
-            invalidated = True
-        if invalidated:
             self.logger.debug(f"Invalidated cache for message {message_id}")
 
-    def _invalidate_label_counts_cache(self):
-        """Invalidate all cached label counts after operations that affect email counts"""
-        self._label_details_cache.clear()
-        self.logger.debug("Invalidated label details cache")
+        if clear_label_counts:
+            self._label_details_cache.clear()
+            self.logger.debug("Invalidated label details cache")
 
     @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:
@@ -599,6 +661,87 @@ class GmailManager:
                 "snippet": message.get("snippet", ""),
             }
 
+    def _decode_body_data(self, data: str, content_type: str = "body") -> Optional[str]:
+        """
+        Decode base64 encoded body data.
+
+        Args:
+            data: Base64 encoded string
+            content_type: Type for logging purposes (e.g., "HTML", "plain text")
+
+        Returns:
+            Decoded string or None if decoding fails
+        """
+        if not data:
+            return None
+        try:
+            return base64.urlsafe_b64decode(data).decode("utf-8")
+        except Exception as e:
+            self.logger.warning(f"Error decoding {content_type} body: {e}")
+            return None
+
+    def _extract_body_parts(
+        self, parts: List[Dict]
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """
+        Recursively extract HTML and plain text parts from message parts.
+
+        Args:
+            parts: List of message part dictionaries
+
+        Returns:
+            Tuple of (html_body, plain_body), either may be None
+        """
+        html_body = None
+        plain_body = None
+
+        for part in parts:
+            if not part:
+                continue
+
+            try:
+                mime_type = part.get("mimeType", "")
+
+                # Check for nested parts (multipart/alternative, multipart/mixed, etc.)
+                if "parts" in part:
+                    nested_html, nested_plain = self._extract_body_parts(
+                        part.get("parts", [])
+                    )
+                    if nested_html and not html_body:
+                        html_body = nested_html
+                    if nested_plain and not plain_body:
+                        plain_body = nested_plain
+                elif mime_type == "text/html" and not html_body:
+                    data = part.get("body", {}).get("data", "")
+                    html_body = self._decode_body_data(data, "HTML")
+                elif mime_type == "text/plain" and not plain_body:
+                    data = part.get("body", {}).get("data", "")
+                    plain_body = self._decode_body_data(data, "plain text")
+            except Exception as e:
+                self.logger.warning(f"Error processing message part: {e}")
+                continue
+
+        return html_body, plain_body
+
+    def _format_body_content(
+        self, html_body: Optional[str], plain_body: Optional[str]
+    ) -> str:
+        """
+        Format body content, prioritizing HTML over plain text.
+
+        Args:
+            html_body: HTML content or None
+            plain_body: Plain text content or None
+
+        Returns:
+            Formatted body string (HTML preferred, plain text wrapped in <pre>)
+        """
+        if html_body:
+            return html_body
+        elif plain_body:
+            return f"<pre>{plain_body}</pre>"
+        return ""
+
     def _get_message_body(self, payload: Dict) -> str:
         """Extract message body with robust error handling, prioritizing HTML over plain text"""
         if not payload:
@@ -606,60 +749,10 @@ class GmailManager:
 
         try:
             if "parts" in payload:
-                # Collect all HTML and plain text parts, prioritizing HTML
-                html_body = None
-                plain_body = None
-
-                def extract_parts(parts):
-                    nonlocal html_body, plain_body
-                    for part in parts:
-                        if not part:
-                            continue
-
-                        try:
-                            mime_type = part.get("mimeType", "")
-
-                            # Check for nested parts (multipart/alternative, multipart/mixed, etc.)
-                            if "parts" in part:
-                                extract_parts(part.get("parts", []))
-                            elif mime_type == "text/html":
-                                data = part.get("body", {}).get("data", "")
-                                if (
-                                    data and not html_body
-                                ):  # Only store first HTML part if we don't have one
-                                    try:
-                                        html_body = base64.urlsafe_b64decode(
-                                            data
-                                        ).decode("utf-8")
-                                    except Exception as e:
-                                        self.logger.warning(
-                                            f"Error decoding HTML body: {e}"
-                                        )
-                            elif mime_type == "text/plain":
-                                data = part.get("body", {}).get("data", "")
-                                if (
-                                    data and not plain_body
-                                ):  # Only store first plain text part if we don't have one
-                                    try:
-                                        plain_body = base64.urlsafe_b64decode(
-                                            data
-                                        ).decode("utf-8")
-                                    except Exception as e:
-                                        self.logger.warning(
-                                            f"Error decoding plain text body: {e}"
-                                        )
-                        except Exception as e:
-                            self.logger.warning(f"Error processing message part: {e}")
-                            continue
-
-                # Extract all parts recursively
-                extract_parts(payload.get("parts", []))
-
-                # Return HTML if available, otherwise plain text wrapped in <pre>
-                if html_body:
-                    return html_body
-                elif plain_body:
-                    return f"<pre>{plain_body}</pre>"
+                html_body, plain_body = self._extract_body_parts(
+                    payload.get("parts", [])
+                )
+                return self._format_body_content(html_body, plain_body)
             else:
                 # Single-part message
                 body_data = payload.get("body", {})
@@ -667,22 +760,14 @@ class GmailManager:
                     return ""
 
                 data = body_data.get("data", "")
-                if data:
-                    try:
-                        decoded = base64.urlsafe_b64decode(data).decode("utf-8")
-                        # Check mime type to determine if it's HTML
-                        mime_type = payload.get("mimeType", "")
-                        if mime_type == "text/html":
-                            return decoded
-                        else:
-                            # Plain text, wrap in <pre>
-                            return f"<pre>{decoded}</pre>"
-                    except Exception as e:
-                        self.logger.warning(f"Error decoding message body: {e}")
-                        return ""
+                decoded = self._decode_body_data(data, "message")
+                if decoded:
+                    mime_type = payload.get("mimeType", "")
+                    if mime_type == "text/html":
+                        return decoded
+                    return f"<pre>{decoded}</pre>"
         except Exception as e:
             self.logger.error(f"Error in _get_message_body: {e}")
-            return ""
 
         return ""
 
@@ -690,48 +775,65 @@ class GmailManager:
         label_map = self.get_label_map()
         return [label_map.get(lid, lid) for lid in label_ids]
 
-    @retry_with_backoff()
-    def remove_label(self, message_id: str, label_name: str) -> bool:
+    def _modify_message(
+        self, message_id: str, operation_name: str, api_call: Callable
+    ) -> bool:
+        """
+        Generic wrapper for message modification operations.
+
+        Args:
+            message_id: The Gmail message ID to modify
+            operation_name: Human-readable name for logging (e.g., "mark as read")
+            api_call: Callable that performs the Gmail API operation
+
+        Returns:
+            True if successful, False otherwise
+        """
         try:
-            label_id = self.get_label_id(label_name)
-            if not label_id:
-                return False
-
-            self.service.users().messages().modify(
-                userId="me", id=message_id, body={"removeLabelIds": [label_id]}
-            ).execute()
-
-            # Invalidate cache since message was modified
-            self._invalidate_message_cache(message_id)
-            self._invalidate_label_counts_cache()
+            api_call()
+            self._invalidate_caches(message_id)
+            self.logger.debug(f"Successfully {operation_name} for message {message_id}")
             return True
         except Exception as e:
-            self.logger.error(f"Error removing label: {e}")
+            self.logger.error(f"Error {operation_name}: {e}")
             return False
+
+    @retry_with_backoff()
+    def remove_label(self, message_id: str, label_name: str) -> bool:
+        label_id = self.get_label_id(label_name)
+        if not label_id:
+            return False
+
+        return self._modify_message(
+            message_id,
+            f"removing label '{label_name}'",
+            lambda: self.service.users()
+            .messages()
+            .modify(userId="me", id=message_id, body={"removeLabelIds": [label_id]})
+            .execute(),
+        )
 
     @retry_with_backoff()
     def mark_as_read(self, message_id: str) -> bool:
-        try:
-            self.service.users().messages().modify(
-                userId="me", id=message_id, body={"removeLabelIds": ["UNREAD"]}
-            ).execute()
-            self._invalidate_message_cache(message_id)
-            self._invalidate_label_counts_cache()
-            return True
-        except Exception as e:
-            self.logger.error(f"Error marking as read: {e}")
-            return False
+        return self._modify_message(
+            message_id,
+            "marking as read",
+            lambda: self.service.users()
+            .messages()
+            .modify(userId="me", id=message_id, body={"removeLabelIds": ["UNREAD"]})
+            .execute(),
+        )
 
     @retry_with_backoff()
     def delete_message(self, message_id: str) -> bool:
-        try:
-            self.service.users().messages().trash(userId="me", id=message_id).execute()
-            self._invalidate_message_cache(message_id)
-            self._invalidate_label_counts_cache()
-            return True
-        except Exception as e:
-            self.logger.error(f"Error deleting message: {e}")
-            return False
+        return self._modify_message(
+            message_id,
+            "deleting",
+            lambda: self.service.users()
+            .messages()
+            .trash(userId="me", id=message_id)
+            .execute(),
+        )
 
     @retry_with_backoff()
     def _get_label_details(self, label_id: str, use_cache: bool = True) -> Dict:
@@ -817,70 +919,66 @@ class GmailManager:
     @retry_with_backoff()
     def mark_as_unread(self, message_id: str) -> bool:
         """Mark a message as unread"""
-        try:
-            self.service.users().messages().modify(
-                userId="me", id=message_id, body={"addLabelIds": ["UNREAD"]}
-            ).execute()
-            self._invalidate_message_cache(message_id)
-            self._invalidate_label_counts_cache()
-            return True
-        except Exception as e:
-            self.logger.error(f"Error marking as unread: {e}")
-            return False
+        return self._modify_message(
+            message_id,
+            "marking as unread",
+            lambda: self.service.users()
+            .messages()
+            .modify(userId="me", id=message_id, body={"addLabelIds": ["UNREAD"]})
+            .execute(),
+        )
 
     @retry_with_backoff()
     def add_label(self, message_id: str, label_name: str) -> bool:
         """Add a label to a message"""
-        try:
-            label_id = self.get_label_id(label_name)
-            if not label_id:
-                return False
-
-            self.service.users().messages().modify(
-                userId="me", id=message_id, body={"addLabelIds": [label_id]}
-            ).execute()
-            self._invalidate_message_cache(message_id)
-            self._invalidate_label_counts_cache()
-            return True
-        except Exception as e:
-            self.logger.error(f"Error adding label: {e}")
+        label_id = self.get_label_id(label_name)
+        if not label_id:
             return False
 
+        return self._modify_message(
+            message_id,
+            f"adding label '{label_name}'",
+            lambda: self.service.users()
+            .messages()
+            .modify(userId="me", id=message_id, body={"addLabelIds": [label_id]})
+            .execute(),
+        )
+
     @retry_with_backoff()
+    def _get_message_labels(self, message_id: str) -> List[str]:
+        """
+        Get the label IDs for a message.
+
+        Args:
+            message_id: The Gmail message ID
+
+        Returns:
+            List of label IDs, or empty list on error
+        """
+        try:
+            message = (
+                self.service.users()
+                .messages()
+                .get(userId="me", id=message_id, format="minimal")
+                .execute()
+            )
+            return message.get("labelIds", [])
+        except Exception as e:
+            self.logger.error(f"Error fetching message labels: {e}")
+            return []
+
     def check_message_read_status(self, message_id: str) -> bool:
         """Check if message is unread. Returns True if unread, False if read"""
-        try:
-            message = (
-                self.service.users()
-                .messages()
-                .get(userId="me", id=message_id, format="minimal")
-                .execute()
-            )
-            label_ids = message.get("labelIds", [])
-            return "UNREAD" in label_ids
-        except Exception as e:
-            self.logger.error(f"Error checking read status: {e}")
-            return False
+        label_ids = self._get_message_labels(message_id)
+        return "UNREAD" in label_ids
 
-    @retry_with_backoff()
     def check_message_has_label(self, message_id: str, label_name: str) -> bool:
         """Check if message has a specific label"""
-        try:
-            label_id = self.get_label_id(label_name)
-            if not label_id:
-                return False
-
-            message = (
-                self.service.users()
-                .messages()
-                .get(userId="me", id=message_id, format="minimal")
-                .execute()
-            )
-            label_ids = message.get("labelIds", [])
-            return label_id in label_ids
-        except Exception as e:
-            self.logger.error(f"Error checking label: {e}")
+        label_id = self.get_label_id(label_name)
+        if not label_id:
             return False
+        label_ids = self._get_message_labels(message_id)
+        return label_id in label_ids
 
     def get_message_summaries(self, message_ids: List[str]) -> List[Dict]:
         """

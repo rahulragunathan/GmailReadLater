@@ -31,6 +31,59 @@ const AppState = {
 };
 
 /**
+ * Get CSRF token from meta tag
+ * @returns {string} CSRF token value
+ */
+function getCSRFToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') : '';
+}
+
+/**
+ * Make an API call with CSRF token and standardized error handling
+ * @param {string} url - API endpoint URL
+ * @param {Object} options - Fetch options (method, body, etc.)
+ * @returns {Promise<Object>} Response data
+ * @throws {Error} If the request fails or returns an error response
+ */
+async function callApi(url, options = {}) {
+    const defaultOptions = {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCSRFToken()
+        }
+    };
+
+    const mergedOptions = {
+        ...defaultOptions,
+        ...options,
+        headers: {
+            ...defaultOptions.headers,
+            ...(options.headers || {})
+        }
+    };
+
+    if (options.body && typeof options.body === 'object') {
+        mergedOptions.body = JSON.stringify(options.body);
+    }
+
+    try {
+        const response = await fetch(url, mergedOptions);
+        const data = await response.json();
+
+        if (!data.success) {
+            throw new Error(data.error || 'API request failed');
+        }
+
+        return data;
+    } catch (error) {
+        console.error(`API error for ${url}:`, error);
+        throw error;
+    }
+}
+
+/**
  * Get folder-specific storage key based on current URL path
  * @returns {string} Storage key for current folder
  */
@@ -252,17 +305,9 @@ function initializeBulkActions(readLaterLabel) {
                         break;
                 }
 
-                const response = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(body)
-                });
+                const result = await callApi(endpoint, { body });
 
-                const result = await response.json();
-
-                if (result.success && result.data && result.data.summary) {
+                if (result.data && result.data.summary) {
                     const summary = result.data.summary;
                     // Only show alert if there were failures
                     if (summary.failed > 0) {
@@ -277,9 +322,6 @@ function initializeBulkActions(readLaterLabel) {
                     } else {
                         hideLoading();
                     }
-                } else if (!result.success) {
-                    hideLoading();
-                    alert('Error: ' + (result.error || 'Unknown error'));
                 } else {
                     hideLoading();
                 }
@@ -338,7 +380,9 @@ function loadPrefs() {
     try {
         const saved = sessionStorage.getItem(getPrefsKey());
         if (saved) return JSON.parse(saved);
-    } catch (e) {}
+    } catch (e) {
+        console.warn('Failed to load preferences:', e);
+    }
     return { sort: 'date', order: 'desc', groupBy: 'none', filteredSenders: [] };
 }
 
@@ -353,7 +397,9 @@ function savePrefs() {
             groupBy: AppState.groupedBySender ? 'sender' : 'none',
             filteredSenders: AppState.filteredSenders
         }));
-    } catch (e) {}
+    } catch (e) {
+        console.warn('Failed to save preferences:', e);
+    }
 }
 
 /**
@@ -431,6 +477,49 @@ function initializeSortingAndGrouping() {
 }
 
 /**
+ * Extract sort value from a message element based on sort type
+ * @param {HTMLElement} element - Message card or group element
+ * @param {string} sortType - 'sender', 'subject', or 'date'
+ * @param {boolean} isGroup - Whether this is a group header
+ * @returns {string|number} Sort value
+ */
+function extractSortValue(element, sortType, isGroup = false) {
+    if (isGroup) {
+        return element.querySelector('.sender-group-name')?.textContent?.toLowerCase() || '';
+    }
+
+    if (sortType === 'sender') {
+        return element.querySelector('.message-sender')?.textContent || '';
+    } else if (sortType === 'subject') {
+        return element.querySelector('.message-subject')?.textContent || '';
+    } else {
+        return parseInt(element.dataset.timestamp || '0', 10);
+    }
+}
+
+/**
+ * Compare two values for sorting
+ * @param {string|number} a - First value
+ * @param {string|number} b - Second value
+ * @param {string} order - 'asc' or 'desc'
+ * @returns {number} Comparison result
+ */
+function compareSortValues(a, b, order) {
+    const isNumeric = typeof a === 'number' && typeof b === 'number';
+    const comparison = isNumeric ? a - b : String(a).localeCompare(String(b));
+    return order === 'desc' ? -comparison : comparison;
+}
+
+/**
+ * Sort an array of elements by pre-extracted values
+ * @param {Array} elements - Array of {element, value} objects
+ * @param {string} order - 'asc' or 'desc'
+ */
+function sortElementsByValue(elements, order) {
+    elements.sort((a, b) => compareSortValues(a.value, b.value, order));
+}
+
+/**
  * Sort messages in the message list
  * Handles both grouped and ungrouped modes
  */
@@ -438,83 +527,47 @@ function sortMessages() {
     const messageList = document.getElementById('messageList');
     if (!messageList) return;
 
+    const sortType = AppState.currentSort;
+    const sortOrder = AppState.currentOrder;
+
     // Check if currently grouped
     const groups = messageList.querySelectorAll('.sender-group');
     if (groups.length > 0) {
         // Grouped mode - different sorting behavior
-        if (AppState.currentSort === 'sender') {
-            // Sort groups by sender name
-            const groupsArray = Array.from(groups);
-            groupsArray.sort((a, b) => {
-                const aName = a.querySelector('.sender-group-name').textContent.toLowerCase();
-                const bName = b.querySelector('.sender-group-name').textContent.toLowerCase();
-                const comparison = aName.localeCompare(bName);
-                return AppState.currentOrder === 'desc' ? -comparison : comparison;
-            });
-            groupsArray.forEach(group => messageList.appendChild(group));
+        if (sortType === 'sender') {
+            // Sort groups by sender name - pre-extract values
+            const groupsWithValues = Array.from(groups).map(group => ({
+                element: group,
+                value: extractSortValue(group, sortType, true)
+            }));
+            sortElementsByValue(groupsWithValues, sortOrder);
+            groupsWithValues.forEach(item => messageList.appendChild(item.element));
         } else {
             // Sort within each group by date or subject
             groups.forEach(group => {
                 const content = group.querySelector('.sender-group-content');
-                const messages = Array.from(content.querySelectorAll('.message-card'));
+                const messagesWithValues = Array.from(
+                    content.querySelectorAll('.message-card')
+                ).map(msg => ({
+                    element: msg,
+                    value: extractSortValue(msg, sortType)
+                }));
 
-                messages.sort((a, b) => {
-                    let aVal, bVal;
-                    let isNumeric = false;
-
-                    if (AppState.currentSort === 'subject') {
-                        aVal = a.querySelector('.message-subject').textContent;
-                        bVal = b.querySelector('.message-subject').textContent;
-                    } else { // date
-                        aVal = parseInt(a.dataset.timestamp || '0', 10);
-                        bVal = parseInt(b.dataset.timestamp || '0', 10);
-                        isNumeric = true;
-                    }
-
-                    let comparison;
-                    if (isNumeric) {
-                        comparison = aVal - bVal;
-                    } else {
-                        comparison = aVal.localeCompare(bVal);
-                    }
-                    return AppState.currentOrder === 'desc' ? -comparison : comparison;
-                });
-
-                messages.forEach(msg => content.appendChild(msg));
+                sortElementsByValue(messagesWithValues, sortOrder);
+                messagesWithValues.forEach(item => content.appendChild(item.element));
             });
         }
         return;
     }
 
-    // Not grouped - standard sorting
-    const messages = Array.from(messageList.children);
+    // Not grouped - standard sorting with pre-extracted values
+    const messagesWithValues = Array.from(messageList.children).map(msg => ({
+        element: msg,
+        value: extractSortValue(msg, sortType)
+    }));
 
-    messages.sort((a, b) => {
-        let aVal, bVal;
-        let isNumeric = false;
-
-        if (AppState.currentSort === 'sender') {
-            aVal = a.querySelector('.message-sender').textContent;
-            bVal = b.querySelector('.message-sender').textContent;
-        } else if (AppState.currentSort === 'subject') {
-            aVal = a.querySelector('.message-subject').textContent;
-            bVal = b.querySelector('.message-subject').textContent;
-        } else { // date - use timestamp for correct sorting
-            aVal = parseInt(a.dataset.timestamp || '0', 10);
-            bVal = parseInt(b.dataset.timestamp || '0', 10);
-            isNumeric = true;
-        }
-
-        let comparison;
-        if (isNumeric) {
-            comparison = aVal - bVal;
-        } else {
-            comparison = aVal.localeCompare(bVal);
-        }
-        return AppState.currentOrder === 'desc' ? -comparison : comparison;
-    });
-
-    messages.forEach(msg => messageList.appendChild(msg));
+    sortElementsByValue(messagesWithValues, sortOrder);
+    messagesWithValues.forEach(item => messageList.appendChild(item.element));
 }
 
 /**
@@ -573,13 +626,13 @@ function groupMessagesBySender() {
 
         const info = senderInfoMap[sender];
         const displayName = info.name || sender;
-        const emailHtml = info.email ? `<span class="sender-group-email">${info.email}</span>` : '';
+        const emailHtml = info.email ? `<span class="sender-group-email">${escapeHtml(info.email)}</span>` : '';
 
         const header = document.createElement('div');
         header.className = 'sender-group-header';
         header.innerHTML = `
             <div class="sender-group-info">
-                <span class="sender-group-name">${displayName}</span>
+                <span class="sender-group-name">${escapeHtml(displayName)}</span>
                 ${emailHtml}
             </div>
             <span class="sender-group-count">${grouped[sender].length} emails</span>

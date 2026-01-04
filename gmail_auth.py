@@ -29,7 +29,7 @@ Environment:
 
 Example:
     >>> auth = GmailAuthenticator()
-    >>> service = auth.get_service()
+    >>> service = auth.authenticate()
     >>> # Use service for Gmail API calls
 """
 
@@ -112,9 +112,4 @@ class GmailAuthenticator:
 
         self.logger.info("Building Gmail API service")
         self.service = build("gmail", "v1", credentials=self.creds)
-        return self.service
-
-    def get_service(self):
-        if not self.service:
-            self.authenticate()
         return self.service

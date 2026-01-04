@@ -69,6 +69,23 @@ let messageStatus = {
 let autoMarkAsReadTimeout = null;
 let navContext = null;
 
+// Get CSRF token from meta tag
+function getCSRFToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute('content') : '';
+}
+
+// Helper to make POST API calls with CSRF token
+async function apiPost(url) {
+    return fetch(url, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': getCSRFToken()
+        }
+    });
+}
+
 // Load message status and navigation on page load
 window.addEventListener('load', async function() {
     await loadMessageStatus();
@@ -302,9 +319,7 @@ document.getElementById('toggleReadLaterBtn').addEventListener('click', async fu
 async function markAsRead(messageId) {
     try {
         showLoading('Marking as read...');
-        const response = await fetch(`/api/mark-read/${messageId}`, {
-            method: 'POST',
-        });
+        const response = await apiPost(`/api/mark-read/${messageId}`);
         const data = await response.json();
         hideLoading();
 
@@ -313,6 +328,7 @@ async function markAsRead(messageId) {
         }
     } catch (error) {
         hideLoading();
+        console.error('Error marking as read:', error);
         alert('Error marking as read: ' + error);
     }
 }
@@ -320,9 +336,7 @@ async function markAsRead(messageId) {
 async function markAsUnread(messageId) {
     try {
         showLoading('Marking as unread...');
-        const response = await fetch(`/api/mark-unread/${messageId}`, {
-            method: 'POST',
-        });
+        const response = await apiPost(`/api/mark-unread/${messageId}`);
         const data = await response.json();
         hideLoading();
 
@@ -331,6 +345,7 @@ async function markAsUnread(messageId) {
         }
     } catch (error) {
         hideLoading();
+        console.error('Error marking as unread:', error);
         alert('Error marking as unread: ' + error);
     }
 }
@@ -338,9 +353,7 @@ async function markAsUnread(messageId) {
 async function addToReadLater(messageId) {
     try {
         showLoading('Adding to Read Later...');
-        const response = await fetch(`/api/add-read-later/${messageId}`, {
-            method: 'POST',
-        });
+        const response = await apiPost(`/api/add-read-later/${messageId}`);
         const data = await response.json();
         hideLoading();
 
@@ -349,6 +362,7 @@ async function addToReadLater(messageId) {
         }
     } catch (error) {
         hideLoading();
+        console.error('Error adding to Read Later:', error);
         alert('Error adding to Read Later: ' + error);
     }
 }
@@ -356,9 +370,7 @@ async function addToReadLater(messageId) {
 async function removeFromReadLater(messageId) {
     try {
         showLoading('Removing from Read Later...');
-        const response = await fetch(`/api/remove-read-later/${messageId}`, {
-            method: 'POST',
-        });
+        const response = await apiPost(`/api/remove-read-later/${messageId}`);
         const data = await response.json();
         hideLoading();
 
@@ -373,6 +385,7 @@ async function removeFromReadLater(messageId) {
         }
     } catch (error) {
         hideLoading();
+        console.error('Error removing from Read Later:', error);
         alert('Error removing from Read Later: ' + error);
     }
 }
@@ -382,9 +395,7 @@ async function deleteMessage(messageId) {
 
     try {
         showLoading('Moving to trash...');
-        const response = await fetch(`/api/delete/${messageId}`, {
-            method: 'POST',
-        });
+        const response = await apiPost(`/api/delete/${messageId}`);
         const data = await response.json();
 
         if (data.success) {
@@ -396,6 +407,7 @@ async function deleteMessage(messageId) {
         }
     } catch (error) {
         hideLoading();
+        console.error('Error deleting message:', error);
         alert('Error deleting message: ' + error);
     }
 }

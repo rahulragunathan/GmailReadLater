@@ -45,6 +45,7 @@ import os
 from functools import wraps
 from typing import Callable, List
 from flask import Flask, render_template, jsonify, request
+from flask_wtf.csrf import CSRFProtect
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
 from logger import AppLogger
@@ -54,6 +55,10 @@ from exceptions import GmailAppError, ValidationError, ErrorMessages
 app = Flask(__name__)
 app.config["SECRET_KEY"] = Config.SECRET_KEY
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # Disable static file caching
+app.config["WTF_CSRF_TIME_LIMIT"] = None  # CSRF tokens don't expire (session-based)
+
+# Initialize CSRF protection
+csrf = CSRFProtect(app)
 
 # Disable template caching completely
 app.config["TEMPLATES_AUTO_RELOAD"] = True
@@ -170,6 +175,7 @@ def hierarchy(label_path):
             children=children,
             messages=summaries,
             breadcrumbs=breadcrumbs,
+            read_later_label=Config.READ_LATER_LABEL,
         )
     except Exception as e:
         logger.error(f"Error navigating hierarchy {label_path}: {e}")
@@ -207,14 +213,16 @@ def api_bulk_response(operation_name, results):
     succeeded = sum(1 for success in results.values() if success)
     failed = len(results) - succeeded
     logger.info(f"Bulk {operation_name}: {succeeded} succeeded, {failed} failed")
-    return api_success({
-        "results": results,
-        "summary": {
-            "total": len(results),
-            "succeeded": succeeded,
-            "failed": failed,
-        },
-    })
+    return api_success(
+        {
+            "results": results,
+            "summary": {
+                "total": len(results),
+                "succeeded": succeeded,
+                "failed": failed,
+            },
+        }
+    )
 
 
 def api_handler(func: Callable) -> Callable:
@@ -224,6 +232,7 @@ def api_handler(func: Callable) -> Callable:
     - Error handling with standardized responses
     - Logging
     """
+
     @wraps(func)
     def wrapper(*args, **kwargs):
         try:
@@ -237,6 +246,7 @@ def api_handler(func: Callable) -> Callable:
         except Exception as e:
             logger.error(f"Unexpected error in {func.__name__}: {e}")
             return api_error(str(e))
+
     return wrapper
 
 
@@ -348,7 +358,9 @@ def bulk_remove_label():
     data = request.get_json()
     message_ids = validate_message_ids(data)
     label = validate_label(data)
-    results = gmail_manager.bulk_operation(message_ids, gmail_manager.remove_label, label)
+    results = gmail_manager.bulk_operation(
+        message_ids, gmail_manager.remove_label, label
+    )
     return api_bulk_response(f"remove label '{label}'", results)
 
 
