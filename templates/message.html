@@ -7,7 +7,7 @@
 {% block content %}
 <div class="page-header">
     <div class="header-nav">
-        <a href="javascript:history.back()" class="back-link" onclick="showLoading('Loading...')">← Back to list</a>
+        <a href="/" id="backLink" class="back-link" onclick="showLoading('Loading...')">← Back</a>
     </div>
     <h1>{{ message.subject or '(No Subject)' }}</h1>
     <div class="message-meta">
@@ -98,12 +98,28 @@ function initializeNavigation() {
             if (currentIndex !== -1) {
                 navContext.currentIndex = currentIndex;
                 setupNavigationUI();
+                setupBackLink();
             } else {
                 navContext = null;
             }
         }
     } catch (e) {
         navContext = null;
+    }
+}
+
+function setupBackLink() {
+    const backLink = document.getElementById('backLink');
+    if (!backLink || !navContext) return;
+
+    // Set the URL to the list page
+    if (navContext.listUrl) {
+        backLink.href = navContext.listUrl;
+    }
+
+    // Set the text to include the folder name
+    if (navContext.labelName) {
+        backLink.textContent = `← Back to ${navContext.labelName}`;
     }
 }
 
@@ -149,12 +165,18 @@ function navigateToMessage(messageId) {
     window.location.href = `/message/${messageId}`;
 }
 
+function goBackToList() {
+    sessionStorage.setItem('messageDeleted', 'true');
+    showLoading('Returning to list...');
+    // Use listUrl if available, otherwise go home
+    const listUrl = navContext && navContext.listUrl ? navContext.listUrl : '/';
+    window.location.href = listUrl;
+}
+
 function removeCurrentFromNavAndAdvance() {
     if (!navContext) {
-        // No navigation context, fall back to going back to list
-        sessionStorage.setItem('messageDeleted', 'true');
-        showLoading('Returning to list...');
-        history.back();
+        // No navigation context, go back to list
+        goBackToList();
         return;
     }
 
@@ -167,9 +189,7 @@ function removeCurrentFromNavAndAdvance() {
     if (messageIds.length === 0) {
         // No more messages, go back to list
         sessionStorage.removeItem('emailNavContext');
-        sessionStorage.setItem('messageDeleted', 'true');
-        showLoading('Returning to list...');
-        history.back();
+        goBackToList();
         return;
     }
 

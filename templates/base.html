@@ -54,10 +54,11 @@
             if (overlay) overlay.classList.remove('active');
         }
 
-        // Hide loading overlay when page is restored from bfcache (back/forward navigation)
+        // Reload page when restored from bfcache (back/forward navigation)
+        // This ensures email counts and read status are always fresh
         window.addEventListener('pageshow', function(event) {
             if (event.persisted) {
-                hideLoading();
+                location.reload();
             }
         });
 

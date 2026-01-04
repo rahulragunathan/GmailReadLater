@@ -929,10 +929,15 @@ function saveNavigationContext(currentMessageId) {
 
     if (currentIndex === -1) return;
 
+    // Get the folder/label name from the page header
+    const headerEl = document.querySelector('.page-header h1');
+    const labelName = headerEl ? headerEl.textContent.trim() : 'List';
+
     const context = {
         messageIds: messageIds,
         currentIndex: currentIndex,
-        listUrl: window.location.href
+        listUrl: window.location.href,
+        labelName: labelName
     };
 
     sessionStorage.setItem('emailNavContext', JSON.stringify(context));
