@@ -9,9 +9,7 @@ cd "$APP_DIR"
 if command -v conda &> /dev/null; then
     # Initialize conda for this shell
     eval "$(conda shell.bash hook)"
-    if conda env list | grep -q "gmail-app"; then
-        conda activate gmail-app
-    fi
+    conda activate GmailReadLaterApp
 elif [ -d "$APP_DIR/venv" ]; then
     source "$APP_DIR/venv/bin/activate"
 fi
