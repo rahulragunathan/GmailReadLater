@@ -185,6 +185,11 @@ class CacheStore:
         """Check if key exists and is valid."""
         return key in self._data and self._is_valid(key)
 
+    def clear(self):
+        """Clear all items from cache."""
+        self._data.clear()
+        self._timestamps.clear()
+
 
 def parse_sender(sender: str) -> Tuple[str, str]:
     """
@@ -363,6 +368,11 @@ class GmailManager:
             invalidated = True
         if invalidated:
             self.logger.debug(f"Invalidated cache for message {message_id}")
+
+    def _invalidate_label_counts_cache(self):
+        """Invalidate all cached label counts after operations that affect email counts"""
+        self._label_details_cache.clear()
+        self.logger.debug("Invalidated label details cache")
 
     @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:
@@ -693,6 +703,7 @@ class GmailManager:
 
             # Invalidate cache since message was modified
             self._invalidate_message_cache(message_id)
+            self._invalidate_label_counts_cache()
             return True
         except Exception as e:
             self.logger.error(f"Error removing label: {e}")
@@ -705,6 +716,7 @@ class GmailManager:
                 userId="me", id=message_id, body={"removeLabelIds": ["UNREAD"]}
             ).execute()
             self._invalidate_message_cache(message_id)
+            self._invalidate_label_counts_cache()
             return True
         except Exception as e:
             self.logger.error(f"Error marking as read: {e}")
@@ -715,6 +727,7 @@ class GmailManager:
         try:
             self.service.users().messages().trash(userId="me", id=message_id).execute()
             self._invalidate_message_cache(message_id)
+            self._invalidate_label_counts_cache()
             return True
         except Exception as e:
             self.logger.error(f"Error deleting message: {e}")
@@ -809,6 +822,7 @@ class GmailManager:
                 userId="me", id=message_id, body={"addLabelIds": ["UNREAD"]}
             ).execute()
             self._invalidate_message_cache(message_id)
+            self._invalidate_label_counts_cache()
             return True
         except Exception as e:
             self.logger.error(f"Error marking as unread: {e}")
@@ -826,6 +840,7 @@ class GmailManager:
                 userId="me", id=message_id, body={"addLabelIds": [label_id]}
             ).execute()
             self._invalidate_message_cache(message_id)
+            self._invalidate_label_counts_cache()
             return True
         except Exception as e:
             self.logger.error(f"Error adding label: {e}")
