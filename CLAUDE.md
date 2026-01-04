@@ -97,6 +97,16 @@ Custom exceptions in `exceptions.py` map to HTTP status codes:
 - `NotFoundError` → 404
 - `GmailAPIError` → 502
 
+## Development Process
+When making changes to the codebase:
+
+1. **Make your code changes** - Edit the necessary files
+2. **Format code** - Run Black formatter on all modified files:
+   ```bash
+   black *.py tests/*.py
+   ```
+
+
 ## Important Notes
 
 - **credentials.json** and **token.json** are git-ignored and user-specific
