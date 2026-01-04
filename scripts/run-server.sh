@@ -6,9 +6,15 @@ APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$APP_DIR"
 
 # Try conda first, then venv
-if command -v conda &> /dev/null; then
-    # Initialize conda for this shell
-    eval "$(conda shell.bash hook)"
+if [ -f "/opt/anaconda3/etc/profile.d/conda.sh" ]; then
+    # Source conda initialization script (required for non-interactive shells)
+    source "/opt/anaconda3/etc/profile.d/conda.sh"
+    conda activate GmailReadLaterApp
+elif [ -f "$HOME/anaconda3/etc/profile.d/conda.sh" ]; then
+    source "$HOME/anaconda3/etc/profile.d/conda.sh"
+    conda activate GmailReadLaterApp
+elif [ -f "$HOME/miniconda3/etc/profile.d/conda.sh" ]; then
+    source "$HOME/miniconda3/etc/profile.d/conda.sh"
     conda activate GmailReadLaterApp
 elif [ -d "$APP_DIR/venv" ]; then
     source "$APP_DIR/venv/bin/activate"
