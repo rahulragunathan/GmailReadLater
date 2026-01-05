@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Gmail Read Later App is a local Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs entirely on localhost:5000 and never transmits data externally.
+Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 by default but supports remote access via Tailscale VPN or similar solutions through dynamic OAuth redirect URIs.
 
 ## Tech Stack
 
@@ -47,9 +47,9 @@ python app.py
 
 | File | Purpose |
 |------|---------|
-| `app.py` | All HTTP routes, API endpoints, error handling |
+| `app.py` | All HTTP routes, API endpoints, OAuth routes, error handling |
 | `gmail_manager.py` | Gmail API wrapper: fetching, parsing, labels, caching |
-| `gmail_auth.py` | OAuth flow, credential storage, token refresh |
+| `gmail_auth.py` | Web-based OAuth flow with dynamic redirect URIs, credential storage, token refresh |
 | `config.py` | Loads and validates environment variables |
 | `message-management.js` | Selection mode, bulk ops, sorting, UI interactions |
 
@@ -118,6 +118,7 @@ When making changes to the codebase:
    ```bash
    black *.py tests/*.py
    ```
+3. Update the docstrings and documentation for the application. 
 
 
 ## Important Notes
@@ -131,6 +132,26 @@ When making changes to the codebase:
 ## Testing
 
 No automated tests. Test manually via browser at http://127.0.0.1:5000
+
+## Remote Access (Tailscale VPN)
+
+The app supports access from other devices via Tailscale VPN or similar solutions.
+
+### How It Works
+- OAuth redirect URIs are dynamically generated based on `request.host`
+- When accessing via `http://100.94.123.45:5000`, the OAuth callback uses that IP
+- When accessing via `http://localhost:5000`, localhost is used
+
+### Setup for Remote Access
+1. Add your Tailscale IP redirect URI to Google Cloud Console:
+   - Go to APIs & Services → Credentials → Your OAuth 2.0 Client ID
+   - Add `http://YOUR_TAILSCALE_IP:5000/oauth2callback` to Authorized redirect URIs
+2. Access the app from your remote device via `http://YOUR_TAILSCALE_IP:5000`
+3. On first access, you'll be redirected through OAuth with the correct redirect URI
+
+### OAuth Routes
+- `GET /authorize` - Initiates OAuth flow with dynamic redirect URI
+- `GET /oauth2callback` - Handles Google's OAuth callback
 
 ## Common Tasks
 

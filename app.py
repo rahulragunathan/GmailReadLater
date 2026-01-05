@@ -12,18 +12,24 @@ Features:
     - Single and bulk operations for email management
     - RESTful API endpoints for frontend interactions
     - CSRF protection via Flask-WTF (session-based, non-expiring tokens)
+    - Dynamic OAuth redirect URIs for remote access (e.g., via Tailscale VPN)
 
 Security:
     - CSRF protection on all POST endpoints (requires X-CSRFToken header)
     - HTML content sanitized via bleach in gmail_manager.py
-    - No external data transmission (localhost only)
+    - OAuth 2.0 with dynamic redirect URIs based on request host
 
 Architecture:
     - @api_handler decorator provides consistent error handling for all API routes
     - Lazy Gmail service initialization on first request
+    - AuthorizationRequired exception triggers OAuth flow redirect
     - Template caching disabled for development
 
 Routes:
+    Authentication Routes:
+        GET /authorize      - Initiate OAuth 2.0 flow with dynamic redirect URI
+        GET /oauth2callback - Handle OAuth callback from Google
+
     Page Routes:
         GET /                           - Home page with browse options
         GET /browse/<browse_type>       - Browse Media Archive or Read Later
@@ -50,12 +56,17 @@ Usage:
 
     The application runs on http://127.0.0.1:5000 by default.
     Configure via environment variables (see config.py).
+
+Remote Access:
+    The app supports access from other devices via Tailscale VPN or similar.
+    OAuth redirect URIs are dynamically generated based on the request host.
+    Ensure the redirect URI is registered in Google Cloud Console.
 """
 
 import os
 from functools import wraps
 from typing import Callable, List
-from flask import Flask, render_template, jsonify, request
+from flask import Flask, render_template, jsonify, request, redirect, session, url_for
 from flask_wtf.csrf import CSRFProtect
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
@@ -100,15 +111,81 @@ def add_header(response):
     return response
 
 
+def get_redirect_uri():
+    """
+    Generate dynamic OAuth redirect URI based on the incoming request host.
+
+    This allows the app to work from both localhost and Tailscale VPN access.
+    """
+    host = request.host  # e.g., "100.94.123.45:5000" or "localhost:5000"
+    return f"http://{host}/oauth2callback"
+
+
+@app.route("/authorize")
+def authorize():
+    """Initiate OAuth 2.0 authorization flow."""
+    redirect_uri = get_redirect_uri()
+    logger.info(f"Starting OAuth flow with redirect_uri: {redirect_uri}")
+
+    try:
+        authorization_url, state = authenticator.get_authorization_url(redirect_uri)
+        # Store state and redirect_uri in session for callback verification
+        session["oauth_state"] = state
+        session["oauth_redirect_uri"] = redirect_uri
+        return redirect(authorization_url)
+    except FileNotFoundError as e:
+        logger.error(f"OAuth credentials file not found: {e}")
+        return render_template("error.html", error=str(e))
+
+
+@app.route("/oauth2callback")
+def oauth2callback():
+    """Handle OAuth 2.0 callback from Google."""
+    # Get the stored redirect_uri from session
+    redirect_uri = session.get("oauth_redirect_uri")
+    if not redirect_uri:
+        # Fallback to current host if session data is missing
+        redirect_uri = get_redirect_uri()
+        logger.warning("oauth_redirect_uri not found in session, using current host")
+
+    try:
+        # Pass the full URL with authorization code to handle_oauth_callback
+        authenticator.handle_oauth_callback(request.url, redirect_uri)
+        logger.info("OAuth callback successful, redirecting to home")
+
+        # Clear OAuth session data
+        session.pop("oauth_state", None)
+        session.pop("oauth_redirect_uri", None)
+
+        return redirect(url_for("index"))
+    except Exception as e:
+        logger.error(f"OAuth callback failed: {e}")
+        return render_template("error.html", error=f"Authentication failed: {e}")
+
+
+class AuthorizationRequired(Exception):
+    """Raised when OAuth authorization is needed."""
+
+    pass
+
+
 def init_gmail():
     """
     Initialize Gmail service and manager with configuration from Config class.
 
     This function is called lazily on first request to ensure authentication
     happens only when needed.
+
+    Raises:
+        AuthorizationRequired: If OAuth authorization is needed
     """
     global service, gmail_manager
     if service is None:
+        # Check if authorization is needed before attempting to authenticate
+        if authenticator.needs_authorization():
+            logger.info("Authorization required, redirecting to OAuth flow")
+            raise AuthorizationRequired()
+
         logger.info("Initializing Gmail service")
         service = authenticator.authenticate()
 
@@ -133,6 +210,8 @@ def index():
         init_gmail()
         logger.debug("Rendering home page")
         return render_template("index.html")
+    except AuthorizationRequired:
+        return redirect(url_for("authorize"))
     except Exception as e:
         logger.error(f"Error rendering home page: {e}")
         return render_template("error.html", error=str(e))
@@ -152,6 +231,8 @@ def browse(browse_type):
         else:
             logger.warning(f"Invalid browse type requested: {browse_type}")
             return render_template("error.html", error="Invalid browse type")
+    except AuthorizationRequired:
+        return redirect(url_for("authorize"))
     except Exception as e:
         logger.error(f"Error browsing {browse_type}: {e}")
         return render_template("error.html", error=str(e))
@@ -188,6 +269,8 @@ def hierarchy(label_path):
             breadcrumbs=breadcrumbs,
             read_later_label=Config.READ_LATER_LABEL,
         )
+    except AuthorizationRequired:
+        return redirect(url_for("authorize"))
     except Exception as e:
         logger.error(f"Error navigating hierarchy {label_path}: {e}")
         return render_template("error.html", error=str(e))
@@ -200,6 +283,8 @@ def view_message(message_id):
         logger.info(f"Viewing message: {message_id}")
         message = gmail_manager.get_message_details(message_id)
         return render_template("message.html", message=message)
+    except AuthorizationRequired:
+        return redirect(url_for("authorize"))
     except Exception as e:
         logger.error(f"Error viewing message {message_id}: {e}")
         return render_template("error.html", error=str(e))
@@ -249,6 +334,8 @@ def api_handler(func: Callable) -> Callable:
         try:
             init_gmail()
             return func(*args, **kwargs)
+        except AuthorizationRequired:
+            return api_error("Authorization required. Please visit /authorize", 401)
         except ValidationError as e:
             return api_error(e.message, e.status_code)
         except GmailAppError as e:
