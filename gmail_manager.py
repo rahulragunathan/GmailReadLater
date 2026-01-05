@@ -50,7 +50,7 @@ Example:
     >>> from gmail_manager import GmailManager
     >>>
     >>> auth = GmailAuthenticator()
-    >>> service = auth.get_service()
+    >>> service = auth.authenticate()
     >>> manager = GmailManager(service)
     >>>
     >>> # Get messages from a label
@@ -59,6 +59,20 @@ Example:
     >>>
     >>> # Mark a message as read
     >>> manager.mark_as_read(message_id)
+
+Internal Architecture:
+    Message Modification Pattern:
+        All modification operations (mark read/unread, add/remove label, delete)
+        use the `_modify_message()` wrapper which:
+        - Executes the Gmail API call
+        - Invalidates relevant caches automatically
+        - Provides consistent error handling and logging
+
+    Body Parsing Pipeline:
+        `_get_message_body()` delegates to helper methods:
+        - `_decode_body_data()` - Base64 decoding with error handling
+        - `_extract_body_parts()` - Recursive multipart extraction
+        - `_format_body_content()` - HTML/plain text formatting
 """
 
 import base64
@@ -190,9 +204,31 @@ def sanitize_html(html_content: str) -> str:
 
 
 class CacheStore:
-    """Generic cache store with TTL support and automatic cleanup."""
+    """
+    Generic cache store with TTL support and automatic cleanup.
 
-    # Clean expired entries every N set operations (on average)
+    Features:
+        - Time-based expiration (TTL) for all cached entries
+        - Automatic cleanup of expired entries every N set operations
+        - Thread-unsafe (designed for single-threaded Flask request handling)
+
+    Methods:
+        get(key): Retrieve item if valid, None otherwise
+        set(key, value): Store item with current timestamp
+        remove(key): Explicitly remove an item
+        clear(): Remove all cached items
+        contains(key): Check if key exists and is valid
+        clean_expired(): Manually trigger cleanup of expired entries
+
+    Usage:
+        >>> cache = CacheStore(ttl=300)  # 5 minute TTL
+        >>> cache.set("key", {"data": "value"})
+        >>> cache.get("key")  # Returns {"data": "value"}
+        >>> # After 300 seconds...
+        >>> cache.get("key")  # Returns None (expired)
+    """
+
+    # Clean expired entries every N set operations
     _CLEANUP_FREQUENCY = 10
 
     def __init__(self, ttl: int):
@@ -310,12 +346,29 @@ def retry_with_backoff(
     backoff_factor: float = DEFAULT_BACKOFF_FACTOR,
 ):
     """
-    Decorator to retry a function with exponential backoff.
+    Decorator to retry a function with exponential backoff on transient failures.
+
+    Retryable Errors:
+        - Network errors: SSLError, socket.timeout, ConnectionError, OSError
+        - Server errors: HTTP 5xx status codes
+        - Rate limiting: HTTP 429 (Too Many Requests)
+
+    Non-Retryable Errors:
+        - Client errors: HTTP 4xx (except 429)
+        - All other exceptions (re-raised immediately)
 
     Args:
-        max_retries: Maximum number of retry attempts
-        initial_delay: Initial delay in seconds before first retry
-        backoff_factor: Multiplier for delay between retries
+        max_retries: Maximum number of retry attempts (default: 3)
+        initial_delay: Initial delay in seconds before first retry (default: 1.0)
+        backoff_factor: Multiplier for delay between retries (default: 2.0)
+
+    Returns:
+        Decorated function that will retry on transient failures
+
+    Example:
+        @retry_with_backoff(max_retries=5)
+        def fetch_data():
+            return api.get("/data")
     """
 
     def decorator(func: Callable) -> Callable:
@@ -382,6 +435,35 @@ def retry_with_backoff(
 
 
 class GmailManager:
+    """
+    Primary interface for Gmail API operations with caching and retry support.
+
+    This class provides methods for:
+        - Fetching and navigating hierarchical labels
+        - Retrieving message details and summaries
+        - Modifying messages (mark read/unread, add/remove labels, delete)
+        - Bulk operations on multiple messages
+
+    Features:
+        - Multi-level caching with configurable TTL
+        - Automatic retry with exponential backoff for transient failures
+        - Unified cache invalidation after modifications
+        - HTML sanitization for email content
+
+    Attributes:
+        service: Authenticated Gmail API service instance
+        request_timeout: API request timeout in seconds
+        cache_ttl: Cache entry lifetime in seconds
+        max_retries: Maximum retry attempts for failed API calls
+
+    Internal Caches:
+        _labels_cache: All labels (no TTL, cleared on label changes)
+        _label_map_cache: Label ID to name mapping
+        _message_cache: Full message details (TTL-based)
+        _summary_cache: Message summaries without body (TTL-based)
+        _label_details_cache: Label metadata including counts (TTL-based)
+    """
+
     # Class-level configuration for retry behavior
     max_retries = 3  # Can be set from environment
 

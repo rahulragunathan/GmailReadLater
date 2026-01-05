@@ -11,6 +11,17 @@ Features:
     - Individual email viewing with HTML content rendering
     - Single and bulk operations for email management
     - RESTful API endpoints for frontend interactions
+    - CSRF protection via Flask-WTF (session-based, non-expiring tokens)
+
+Security:
+    - CSRF protection on all POST endpoints (requires X-CSRFToken header)
+    - HTML content sanitized via bleach in gmail_manager.py
+    - No external data transmission (localhost only)
+
+Architecture:
+    - @api_handler decorator provides consistent error handling for all API routes
+    - Lazy Gmail service initialization on first request
+    - Template caching disabled for development
 
 Routes:
     Page Routes:

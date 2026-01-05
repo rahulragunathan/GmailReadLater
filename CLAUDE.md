@@ -77,18 +77,25 @@ All API endpoints return:
 {"success": false, "error": "message"}
 ```
 
+### Security
+- **CSRF Protection**: Flask-WTF with session-based tokens (no expiration)
+- **XSS Prevention**: HTML sanitized with bleach in `gmail_manager.py`
+- **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
+
 ### Decorators Used
 - `@app.route()` - Flask routing
-- `@api_handler()` - Standardized API response handling (app.py)
-- `@retry_with_backoff()` - Exponential backoff for Gmail API calls (gmail_manager.py)
+- `@api_handler` - Standardized API error handling and Gmail initialization
+- `@retry_with_backoff()` - Exponential backoff for transient failures (5xx, 429, network errors)
 
 ### Caching
-Multi-level TTL-based caching in `gmail_manager.py`:
+Multi-level TTL-based caching via `CacheStore` class in `gmail_manager.py`:
 - `_message_cache` - Full message details
-- `_summary_cache` - Message summaries (no body)
+- `_summary_cache` - Message summaries (metadata only, no body)
 - `_label_details_cache` - Label counts (messagesTotal, messagesUnread)
 
-Cache invalidation: Call `_invalidate_message_cache(message_id)` AND `_invalidate_label_counts_cache()` after any email modification.
+Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True)` after any email modification. This is handled automatically by `_modify_message()` wrapper.
+
+Automatic cleanup: `CacheStore` removes expired entries every 10 set operations.
 
 ### Error Handling
 Custom exceptions in `exceptions.py` map to HTTP status codes:
@@ -96,6 +103,12 @@ Custom exceptions in `exceptions.py` map to HTTP status codes:
 - `AuthenticationError` → 401
 - `NotFoundError` → 404
 - `GmailAPIError` → 502
+
+### JavaScript Architecture
+`message-management.js` uses IIFE module pattern:
+- Private state encapsulated in `MessageManager` closure
+- Public API: `initialize()`, `callApi()`, `getCSRFToken()`
+- Global aliases for template compatibility: `initializeMessageManagement()`, `callApi()`, `getCSRFToken()`
 
 ## Development Process
 When making changes to the codebase:
@@ -128,7 +141,8 @@ No automated tests. Test manually via browser at http://127.0.0.1:5000
 ### Adding Gmail functionality
 1. Add method to `GmailManager` class in `gmail_manager.py`
 2. Use `@retry_with_backoff()` decorator for API calls
-3. Invalidate relevant caches after modifications
+3. For modifications, use `_modify_message()` wrapper which handles cache invalidation automatically
+4. For read-only operations, cache results using the appropriate `CacheStore`
 
 ### Modifying email counts display
 - Counts come from `_get_label_details()` in `gmail_manager.py`

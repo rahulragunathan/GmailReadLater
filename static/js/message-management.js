@@ -1,19 +1,47 @@
 /**
  * Message Management JavaScript Module
  *
- * This module provides shared functionality for email list views including:
- * - Multi-select mode with checkboxes
- * - Bulk operations (mark read/unread, add/remove labels, delete)
- * - Random email selection
- * - Selection state management
- * - Bulk action bar UI
- * - Client-side sorting and grouping
- * - Session-based preference persistence
+ * This module provides shared functionality for email list views using the
+ * IIFE (Immediately Invoked Function Expression) module pattern to encapsulate
+ * all internal state and prevent global namespace pollution.
+ *
+ * Features:
+ *   - Multi-select mode with checkboxes
+ *   - Bulk operations (mark read/unread, add/remove labels, delete)
+ *   - Random email selection
+ *   - Selection state management
+ *   - Bulk action bar UI
+ *   - Client-side sorting and grouping
+ *   - Sender filtering
+ *   - Session-based preference persistence
+ *   - Navigation context for prev/next email navigation
+ *
+ * Security:
+ *   - CSRF token included in all API requests via X-CSRFToken header
+ *   - XSS prevention via escapeHtml() for user-generated content
+ *
+ * Architecture:
+ *   All internal state and functions are encapsulated in the MessageManager
+ *   closure. Only the public API is exposed:
+ *   - MessageManager.initialize(options) - Initialize all functionality
+ *   - MessageManager.callApi(url, options) - Make CSRF-protected API calls
+ *   - MessageManager.getCSRFToken() - Get CSRF token from meta tag
+ *
+ *   Global function aliases are provided for template compatibility:
+ *   - initializeMessageManagement(options)
+ *   - callApi(url, options)
+ *   - getCSRFToken()
  *
  * Usage:
  *   Call initializeMessageManagement(options) with configuration options:
  *   - readLaterLabel: The name of the Read Later label (for bulk operations)
  *   - messageIds: Array of message IDs (for random selection)
+ *
+ * Example:
+ *   initializeMessageManagement({
+ *       readLaterLabel: 'Read Later',
+ *       messageIds: ['msg1', 'msg2', 'msg3']
+ *   });
  */
 
 // IIFE Module Pattern - encapsulates all internal state and functions
