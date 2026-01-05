@@ -291,6 +291,15 @@ class CacheStore:
         self._data.clear()
         self._timestamps.clear()
 
+    def clean_expired(self) -> int:
+        """
+        Manually trigger cleanup of expired entries.
+
+        Returns:
+            Number of expired entries that were removed.
+        """
+        return self._clean_expired()
+
 
 def parse_sender(sender: str) -> Tuple[str, str]:
     """
