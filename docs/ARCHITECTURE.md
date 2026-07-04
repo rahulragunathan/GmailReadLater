@@ -363,7 +363,6 @@ GmailReadLaterApp/
     ├── ARCHITECTURE.md    # This file
     ├── GMAIL_SETUP.md     # Gmail API setup guide
     ├── QUICKSTART.md      # Quick start guide
-    ├── CONDA_SETUP.md     # Conda environment setup
     └── MOCKUPS.md         # UI mockups
 ```
 

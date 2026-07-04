@@ -12,7 +12,7 @@ Features:
     - Single and bulk operations for email management
     - RESTful API endpoints for frontend interactions
     - CSRF protection via Flask-WTF (session-based, non-expiring tokens)
-    - Dynamic OAuth redirect URIs for remote access (e.g., via Tailscale VPN)
+    - Dynamic OAuth redirect URIs based on the request host
 
 Security:
     - CSRF protection on all POST endpoints (requires X-CSRFToken header)
@@ -56,11 +56,8 @@ Usage:
 
     The application runs on http://127.0.0.1:5000 by default.
     Configure via environment variables (see config.py).
-
-Remote Access:
-    The app supports access from other devices via Tailscale VPN or similar.
-    OAuth redirect URIs are dynamically generated based on the request host.
-    Ensure the redirect URI is registered in Google Cloud Console.
+    OAuth redirect URIs are generated from the request host and must be
+    registered in Google Cloud Console.
 """
 
 import os
@@ -115,9 +112,9 @@ def get_redirect_uri():
     """
     Generate dynamic OAuth redirect URI based on the incoming request host.
 
-    This allows the app to work from both localhost and Tailscale VPN access.
+    The resulting URI must be registered in Google Cloud Console.
     """
-    host = request.host  # e.g., "100.94.123.45:5000" or "localhost:5000"
+    host = request.host  # e.g., "localhost:5000" or "127.0.0.1:5000"
     return f"http://{host}/oauth2callback"
 
 

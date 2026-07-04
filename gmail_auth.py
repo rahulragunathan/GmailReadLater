@@ -3,8 +3,7 @@ Gmail OAuth 2.0 Authentication Module
 
 This module handles OAuth 2.0 authentication with the Gmail API, including
 credential management, token storage, and automatic token refresh. It supports
-web-based OAuth flow with dynamic redirect URIs for remote access scenarios
-(e.g., accessing the app via Tailscale VPN from another device).
+web-based OAuth flow with dynamic redirect URIs derived from the request host.
 
 Authentication Flow (Web-based):
     1. App checks if valid credentials exist via needs_authorization()
@@ -28,17 +27,11 @@ Security:
     - Never commit credentials or tokens to version control
     - Tokens are automatically refreshed when expired
     - Uses OAuth 2.0 with minimal required scopes
-    - Dynamic redirect URIs support both localhost and remote access
+    - Redirect URIs must be registered in Google Cloud Console
 
 Required Files:
     - credentials.json: OAuth 2.0 client credentials from Google Cloud Console
     - token.json: Auto-generated file storing user authentication tokens
-
-Remote Access Setup:
-    To access from another device (e.g., via Tailscale):
-    1. Add the remote redirect URI to Google Cloud Console
-       (e.g., http://100.94.123.45:5000/oauth2callback)
-    2. The app automatically uses the correct redirect URI based on request host
 
 Environment:
     This module uses the gmail.modify scope which allows:
