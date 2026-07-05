@@ -1,0 +1,4 @@
+# Development dependencies (testing + formatting)
+pytest>=8.0
+pytest-mock>=3.12
+black>=24.0

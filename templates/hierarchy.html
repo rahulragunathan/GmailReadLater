@@ -91,7 +91,8 @@
 window.addEventListener('DOMContentLoaded', function() {
     hideLoading();
     initializeMessageManagement({
-        readLaterLabel: '{{ read_later_label|default("Read Later") }}'
+        readLaterLabel: {{ read_later_label|default("Read Later")|tojson }},
+        currentLabel: {{ current_label|default("")|tojson }}
     });
 });
 

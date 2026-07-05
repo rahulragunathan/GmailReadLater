@@ -57,6 +57,10 @@ const MessageManager = (function() {
         selectMode: false,
         selectedMessages: new Set(),
 
+        // Current view context (set in initialize)
+        currentLabel: '',
+        readLaterLabel: 'Read Later',
+
         // Sorting/grouping/filtering state
         currentSort: 'date',
         currentOrder: 'desc',
@@ -216,9 +220,7 @@ const MessageManager = (function() {
                 }
 
                 if (!state.selectMode) {
-                    state.selectedMessages.clear();
-                    checkboxes.forEach(cb => cb.checked = false);
-                    updateBulkActionBar();
+                    clearSelection();
                 }
             });
         }
@@ -239,14 +241,7 @@ const MessageManager = (function() {
 
         const deselectAllBtn = document.getElementById('deselectAll');
         if (deselectAllBtn) {
-            deselectAllBtn.addEventListener('click', function() {
-                const checkboxes = document.querySelectorAll('.message-checkbox');
-                checkboxes.forEach(cb => {
-                    cb.checked = false;
-                });
-                state.selectedMessages.clear();
-                updateBulkActionBar();
-            });
+            deselectAllBtn.addEventListener('click', clearSelection);
         }
     }
 
@@ -331,25 +326,126 @@ const MessageManager = (function() {
                     if (result.data && result.data.summary) {
                         const summary = result.data.summary;
                         if (summary.failed > 0) {
-                            hideLoading();
                             alert(`${summary.succeeded} succeeded, ${summary.failed} failed`);
                         }
 
                         if (summary.succeeded > 0) {
-                            showLoading('Refreshing...');
-                            window.location.reload();
-                        } else {
-                            hideLoading();
+                            applyBulkResultToDom(action, result.data.results);
+                            clearSelection();
                         }
-                    } else {
-                        hideLoading();
                     }
+                    hideLoading();
                 } catch (error) {
                     hideLoading();
                     alert('Error: ' + error.message);
                 }
             });
         });
+    }
+
+    /**
+     * Update message cards in place after a bulk operation succeeds,
+     * instead of reloading the whole page.
+     * @param {string} action - Bulk action name (mark-read, delete, ...)
+     * @param {Object} results - Map of message ID to success boolean
+     */
+    function applyBulkResultToDom(action, results) {
+        Object.entries(results || {}).forEach(([messageId, ok]) => {
+            if (!ok) return;
+            const card = document.querySelector(
+                `.message-card[data-message-id="${CSS.escape(messageId)}"]`
+            );
+            if (!card) return;
+
+            const removesFromThisView =
+                action === 'delete' ||
+                (action === 'remove-read-later' &&
+                 state.currentLabel === state.readLaterLabel);
+
+            if (removesFromThisView) {
+                card.remove();
+            } else if (action === 'mark-read') {
+                card.classList.remove('unread');
+                card.classList.add('read');
+                const dot = card.querySelector('.unread-indicator');
+                if (dot) dot.remove();
+            } else if (action === 'mark-unread') {
+                card.classList.remove('read');
+                card.classList.add('unread');
+                if (!card.querySelector('.unread-indicator')) {
+                    const dot = document.createElement('span');
+                    dot.className = 'unread-indicator';
+                    const header = card.querySelector('.message-header');
+                    if (header) header.prepend(dot);
+                }
+            }
+            // add-read-later has no visual marker in list views
+        });
+        updateVisibleCount();
+        updateEmailsHeaderCount();
+    }
+
+    /**
+     * Rewrite the "N Emails (M Unread)" heading from the cards currently
+     * in the DOM (the reload this replaced used to refresh it server-side).
+     */
+    function updateEmailsHeaderCount() {
+        const header = document.querySelector('.emails-section h2');
+        if (!header) return;
+        const total = document.querySelectorAll('.message-card').length;
+        const unread = document.querySelectorAll('.message-card.unread').length;
+        let text = `${total} Email${total !== 1 ? 's' : ''}`;
+        if (unread > 0) {
+            text += ` (${unread} Unread)`;
+        }
+        header.textContent = text;
+    }
+
+    /**
+     * Make the whole message card open the email, not just the subject
+     * link. In selection mode a card click toggles the checkbox instead,
+     * so bulk-selecting can't accidentally navigate away.
+     */
+    function initializeCardNavigation() {
+        document.addEventListener('click', function(e) {
+            const card = e.target.closest('.message-card');
+            if (!card) return;
+
+            // Real links and the checkbox keep their native behavior
+            if (e.target.closest('a') ||
+                e.target.classList.contains('message-checkbox')) {
+                return;
+            }
+
+            const messageId = card.dataset.messageId;
+            if (!messageId) return;
+
+            if (state.selectMode) {
+                const checkbox = card.querySelector('.message-checkbox');
+                if (checkbox) {
+                    checkbox.checked = !checkbox.checked;
+                    checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+                return;
+            }
+
+            if (typeof showLoading === 'function') {
+                showLoading('Loading...');
+            }
+            // Same context save the subject-link path performs, so the
+            // message page's Back link points at this folder, not home
+            saveNavigationContext(messageId);
+            window.location.href = `/message/${encodeURIComponent(messageId)}`;
+        });
+    }
+
+    /** Clear all selection checkboxes and hide the bulk action bar. */
+    function clearSelection() {
+        state.selectedMessages.clear();
+        document.querySelectorAll('.message-checkbox').forEach(cb => {
+            cb.checked = false;
+        });
+        updateBulkActionBar();
     }
 
     function initializeSenderGroups() {
@@ -889,7 +985,13 @@ const MessageManager = (function() {
      * @param {Array<string>} options.messageIds - Array of message IDs for random selection
      */
     function initialize(options = {}) {
-        const { readLaterLabel = 'Read Later', messageIds = [] } = options;
+        const {
+            readLaterLabel = 'Read Later',
+            currentLabel = '',
+            messageIds = []
+        } = options;
+        state.readLaterLabel = readLaterLabel;
+        state.currentLabel = currentLabel;
 
         // Check if we need to refresh due to a deleted message (bfcache workaround)
         if (sessionStorage.getItem('messageDeleted')) {
@@ -902,6 +1004,7 @@ const MessageManager = (function() {
         initializeSelectionMode();
         initializeSelectAllButtons();
         initializeCheckboxHandlers();
+        initializeCardNavigation();
         initializeBulkActions(readLaterLabel);
         initializeSenderGroups();
         initializeSortingAndGrouping();

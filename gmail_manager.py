@@ -62,11 +62,19 @@ Example:
 
 Internal Architecture:
     Message Modification Pattern:
-        All modification operations (mark read/unread, add/remove label, delete)
-        use the `_modify_message()` wrapper which:
-        - Executes the Gmail API call
-        - Invalidates relevant caches automatically
-        - Provides consistent error handling and logging
+        Single-message modifications (mark read/unread, add/remove label,
+        delete) use the `_modify_message()` wrapper which executes the API
+        call, invalidates caches, and handles errors consistently. Bulk
+        modifications use `bulk_modify()` (batchModify) and
+        `bulk_delete_messages()` (trash via the batch endpoint), which
+        invalidate caches once per operation via `_invalidate_bulk()`.
+
+    Batched Reads:
+        Multi-item reads (summaries, label counts) collect cache misses and
+        fetch them through `_batched_fetch()` -> `_execute_batch()` — up to
+        BATCH_CHUNK_SIZE requests per HTTP round-trip against the Gmail
+        batch endpoint. Failures degrade per item (placeholder / omitted),
+        never failing the whole page.
 
     Body Parsing Pipeline:
         `_get_message_body()` delegates to helper methods:
@@ -78,6 +86,7 @@ Internal Architecture:
 import base64
 import os
 import re
+import threading
 import time
 from email.utils import parsedate_to_datetime
 from typing import List, Dict, Optional, Callable, Any, Tuple
@@ -89,7 +98,6 @@ import socket
 from datetime import datetime
 import bleach
 
-
 # Module-level logger for retry decorator
 _module_logger = AppLogger("gmail_manager").get_logger()
 
@@ -100,6 +108,10 @@ DEFAULT_CACHE_TTL = 300  # 5 minutes
 DEFAULT_RETRY_DELAY = 1.0
 DEFAULT_BACKOFF_FACTOR = 2.0
 MAX_PAGE_SIZE = 500  # Gmail API max per request
+# Requests per call to the Gmail batch HTTP endpoint. Gmail allows up to 100
+# but recommends staying lower to avoid per-user rate limiting (each
+# messages.get costs 5 quota units against a 250 units/sec/user budget).
+BATCH_CHUNK_SIZE = 40
 
 
 # HTML sanitization configuration for email content
@@ -210,7 +222,8 @@ class CacheStore:
     Features:
         - Time-based expiration (TTL) for all cached entries
         - Automatic cleanup of expired entries every N set operations
-        - Thread-unsafe (designed for single-threaded Flask request handling)
+        - Thread-safe: all operations guarded by an RLock (the Flask dev
+          server runs threaded, so requests may touch caches concurrently)
 
     Methods:
         get(key): Retrieve item if valid, None otherwise
@@ -242,54 +255,64 @@ class CacheStore:
         self._timestamps: Dict[str, datetime] = {}
         self.ttl = ttl
         self._operation_count = 0
+        self._lock = threading.RLock()
 
     def get(self, key: str) -> Optional[Any]:
         """Get item from cache if valid."""
-        if key not in self._data:
-            return None
-        if not self._is_valid(key):
-            self.remove(key)
-            return None
-        return self._data[key]
+        with self._lock:
+            if key not in self._data:
+                return None
+            if not self._is_valid(key):
+                self.remove(key)
+                return None
+            return self._data[key]
 
     def set(self, key: str, value: Any):
         """Set item in cache with automatic periodic cleanup."""
-        self._data[key] = value
-        self._timestamps[key] = datetime.now()
+        with self._lock:
+            self._data[key] = value
+            self._timestamps[key] = datetime.now()
 
-        # Periodically clean expired entries
-        self._operation_count += 1
-        if self._operation_count >= self._CLEANUP_FREQUENCY:
-            self._operation_count = 0
-            self._clean_expired()
+            # Periodically clean expired entries
+            self._operation_count += 1
+            if self._operation_count >= self._CLEANUP_FREQUENCY:
+                self._operation_count = 0
+                self._clean_expired()
 
     def remove(self, key: str):
         """Remove item from cache."""
-        self._data.pop(key, None)
-        self._timestamps.pop(key, None)
+        with self._lock:
+            self._data.pop(key, None)
+            self._timestamps.pop(key, None)
 
     def _is_valid(self, key: str) -> bool:
         """Check if cached item is still valid."""
-        if key not in self._timestamps:
-            return False
-        age = (datetime.now() - self._timestamps[key]).total_seconds()
-        return age < self.ttl
+        with self._lock:
+            if key not in self._timestamps:
+                return False
+            age = (datetime.now() - self._timestamps[key]).total_seconds()
+            return age < self.ttl
 
     def _clean_expired(self) -> int:
         """Remove expired items and return count of removed items."""
-        expired = [k for k in list(self._timestamps.keys()) if not self._is_valid(k)]
-        for key in expired:
-            self.remove(key)
-        return len(expired)
+        with self._lock:
+            expired = [
+                k for k in list(self._timestamps.keys()) if not self._is_valid(k)
+            ]
+            for key in expired:
+                self.remove(key)
+            return len(expired)
 
     def contains(self, key: str) -> bool:
         """Check if key exists and is valid."""
-        return key in self._data and self._is_valid(key)
+        with self._lock:
+            return key in self._data and self._is_valid(key)
 
     def clear(self):
         """Clear all items from cache."""
-        self._data.clear()
-        self._timestamps.clear()
+        with self._lock:
+            self._data.clear()
+            self._timestamps.clear()
 
     def clean_expired(self) -> int:
         """
@@ -526,6 +549,75 @@ class GmailManager:
         if clear_label_counts:
             self._label_details_cache.clear()
             self.logger.debug("Invalidated label details cache")
+
+    @retry_with_backoff()
+    def _execute_batch(self, keyed_requests) -> Dict[str, Tuple[Any, Any]]:
+        """
+        Execute multiple API requests in one round-trip via the Gmail batch
+        HTTP endpoint.
+
+        Args:
+            keyed_requests: List of (key, HttpRequest) pairs. Keys must be
+                unique strings (message IDs / label IDs).
+
+        Returns:
+            Dict mapping each key to (response, exception); exactly one of
+            the pair is None. A failed item does not fail the batch.
+
+        Raises:
+            HttpError: If the batch request itself fails (after retries).
+        """
+        results: Dict[str, Tuple[Any, Any]] = {}
+
+        def _collect(request_id, response, exception):
+            results[request_id] = (response, exception)
+
+        batch = self.service.new_batch_http_request(callback=_collect)
+        for key, request in keyed_requests:
+            batch.add(request, request_id=key)
+        batch.execute()
+        return results
+
+    def _batched_fetch(
+        self, keys: List[str], build_request: Callable
+    ) -> Dict[str, Any]:
+        """
+        Fetch many items through the batch endpoint, degrading per item.
+
+        Deduplicates keys (batch.add rejects duplicate request IDs), issues
+        up to BATCH_CHUNK_SIZE requests per HTTP round-trip, and treats
+        failures — a failed batch call or a failed item within one — as
+        missing entries in the result rather than raised exceptions, so a
+        partial outage degrades the page instead of killing it.
+
+        Args:
+            keys: Item keys (message or label IDs); duplicates collapsed
+            build_request: Callable mapping a key to an HttpRequest
+
+        Returns:
+            Dict mapping each successfully fetched key to its response.
+            Failed keys are absent.
+        """
+        responses: Dict[str, Any] = {}
+        unique_keys = list(dict.fromkeys(keys))
+
+        for start in range(0, len(unique_keys), BATCH_CHUNK_SIZE):
+            chunk = unique_keys[start : start + BATCH_CHUNK_SIZE]
+            keyed_requests = [(key, build_request(key)) for key in chunk]
+            try:
+                results = self._execute_batch(keyed_requests)
+            except Exception as e:
+                self.logger.error(f"Batch request failed for {len(chunk)} items: {e}")
+                continue
+
+            for key in chunk:
+                response, exception = results.get(key, (None, None))
+                if response is None or exception is not None:
+                    self.logger.error(f"Batch item {key} failed: {exception}")
+                else:
+                    responses[key] = response
+
+        return responses
 
     @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:
@@ -926,65 +1018,72 @@ class GmailManager:
             .execute(),
         )
 
-    @retry_with_backoff()
-    def _get_label_details(self, label_id: str, use_cache: bool = True) -> Dict:
-        """Get detailed information about a label including message counts with caching"""
-        # Clean expired cache periodically
+    def _get_label_details_many(self, label_ids: List[str]) -> Dict[str, Dict]:
+        """
+        Get message counts for multiple labels, batching cache misses into
+        one API round-trip per BATCH_CHUNK_SIZE labels.
+
+        Args:
+            label_ids: Label IDs to fetch details for
+
+        Returns:
+            Dict mapping label ID to the label resource. Labels that fail to
+            fetch are omitted (callers default their counts to zero).
+        """
         self._label_details_cache.clean_expired()
 
-        # Check cache first
-        if use_cache:
+        details: Dict[str, Dict] = {}
+        misses: List[str] = []
+        for label_id in label_ids:
             cached = self._label_details_cache.get(label_id)
-            if cached:
-                self.logger.debug(f"Cache hit for label details {label_id}")
-                return cached
+            if cached is not None:
+                details[label_id] = cached
+            else:
+                misses.append(label_id)
 
-        result = self.service.users().labels().get(userId="me", id=label_id).execute()
+        fetched = self._batched_fetch(
+            misses,
+            lambda label_id: self.service.users()
+            .labels()
+            .get(userId="me", id=label_id),
+        )
+        for label_id, response in fetched.items():
+            self._label_details_cache.set(label_id, response)
+            details[label_id] = response
 
-        # Cache the result
-        if result:
-            self._label_details_cache.set(label_id, result)
-
-        return result
+        return details
 
     def get_immediate_children(self, parent_label: str) -> List[Dict]:
         """Get only direct children of a label (not all descendants)"""
         all_labels = self.get_labels()
         parent_depth = parent_label.count("/")
 
+        # First pass: collect immediate children (depth = parent_depth + 1)
+        child_labels = [
+            label
+            for label in all_labels
+            if label["type"] == "user"
+            and label["name"].startswith(parent_label + "/")
+            and label["name"].count("/") == parent_depth + 1
+        ]
+
+        # Fetch counts for all children in one batched round-trip
+        details = self._get_label_details_many([label["id"] for label in child_labels])
+
         children = []
-        # First pass: collect immediate children
-        for label in all_labels:
-            if label["type"] != "user":
-                continue
-
+        for label in child_labels:
             name = label["name"]
-            if not name.startswith(parent_label + "/"):
-                continue
-
-            # Check if this is an immediate child (depth = parent_depth + 1)
-            depth = name.count("/")
-            if depth == parent_depth + 1:
-                # Get message count and unread count
-                msg_count = 0
-                unread_count = 0
-                try:
-                    result = self._get_label_details(label["id"])
-                    msg_count = result.get("messagesTotal", 0)
-                    unread_count = result.get("messagesUnread", 0)
-                except Exception:
-                    pass
-
-                children.append(
-                    {
-                        "id": label["id"],
-                        "name": name,
-                        "short_name": name.replace(parent_label + "/", ""),
-                        "message_count": msg_count,
-                        "unread_count": unread_count,
-                        "subfolder_count": 0,  # Will be calculated below
-                    }
-                )
+            result = details.get(label["id"], {})
+            children.append(
+                {
+                    "id": label["id"],
+                    "name": name,
+                    "short_name": name.replace(parent_label + "/", ""),
+                    "message_count": result.get("messagesTotal", 0),
+                    "unread_count": result.get("messagesUnread", 0),
+                    "subfolder_count": 0,  # Will be calculated below
+                }
+            )
 
         # Second pass: count subfolders for each child
         for child in children:
@@ -1086,138 +1185,207 @@ class GmailManager:
             List of message summary dicts with id, subject, sender, date, snippet,
             labels, labelIds, and is_unread fields
         """
-        summaries = []
-        for msg_id in message_ids:
-            summary = self._fetch_message_summary(msg_id)
-            if summary:
-                summaries.append(summary)
-
-        return summaries
-
-    @retry_with_backoff()
-    def _fetch_message_summary(self, msg_id: Dict, use_cache: bool = True) -> Dict:
-        """
-        Fetch a single message summary with retry logic and caching.
-
-        Args:
-            msg_id: Message object containing 'id' and 'threadId'
-            use_cache: Whether to use cached results (default: True)
-
-        Returns:
-            Message summary dict, or None if fetch fails after retries
-        """
-        message_id = msg_id["id"]
-
-        # Clean expired cache periodically
         self._summary_cache.clean_expired()
 
-        # Check cache first
-        if use_cache:
+        summaries_by_id: Dict[str, Dict] = {}
+        misses: List[str] = []
+        for msg in message_ids:
+            message_id = msg["id"]
             cached = self._summary_cache.get(message_id)
-            if cached:
-                self.logger.debug(f"Summary cache hit for message {message_id}")
-                return cached
+            if cached is not None:
+                summaries_by_id[message_id] = cached
+            else:
+                misses.append(message_id)
 
-        try:
-            # Use format='metadata' to fetch only headers, not the body
-            # This is MUCH faster than fetching full messages
-            msg = (
-                self.service.users()
-                .messages()
-                .get(
-                    userId="me",
-                    id=message_id,
-                    format="metadata",
-                    metadataHeaders=["Subject", "From", "Date"],
-                )
-                .execute()
-            )
+        fetched = self._batched_fetch(
+            misses,
+            lambda message_id: self.service.users()
+            .messages()
+            .get(
+                userId="me",
+                id=message_id,
+                format="metadata",
+                metadataHeaders=["Subject", "From", "Date"],
+            ),
+        )
 
-            # Extract headers
-            headers = msg.get("payload", {}).get("headers", [])
-            subject = ""
-            sender = ""
-            date = ""
+        for message_id in dict.fromkeys(misses):
+            response = fetched.get(message_id)
+            if response is None:
+                summaries_by_id[message_id] = self._summary_placeholder(message_id)
+            else:
+                summary = self._build_summary(response)
+                self._summary_cache.set(message_id, summary)
+                summaries_by_id[message_id] = summary
 
-            for header in headers:
-                name = header.get("name", "")
-                if name == "Subject":
-                    subject = header.get("value", "")
-                elif name == "From":
-                    sender = header.get("value", "")
-                elif name == "Date":
-                    date = header.get("value", "")
+        return [summaries_by_id[msg["id"]] for msg in message_ids]
 
-            # Get label IDs and names
-            label_ids = msg.get("labelIds", [])
-            labels = self._get_label_names(label_ids)
-
-            # Parse sender into name and email components
-            sender_name, sender_email = parse_sender(sender)
-
-            # Parse date into timestamp for sorting
-            timestamp = parse_email_date(date)
-
-            summary = {
-                "id": msg.get("id", ""),
-                "subject": subject or "(No Subject)",
-                "sender": sender or "Unknown",
-                "sender_name": sender_name,
-                "sender_email": sender_email,
-                "date": date,
-                "timestamp": timestamp,
-                "snippet": msg.get("snippet", ""),
-                "labels": labels,
-                "labelIds": label_ids,
-                "is_unread": "UNREAD" in label_ids,
-            }
-
-            # Cache the result
-            self._summary_cache.set(message_id, summary)
-
-            return summary
-        except Exception as e:
-            self.logger.error(f"Error fetching summary for message {message_id}: {e}")
-            # Return a placeholder entry so we don't skip messages
-            return {
-                "id": message_id,
-                "subject": "(Error loading message)",
-                "sender": "Unknown",
-                "sender_name": "",
-                "sender_email": "",
-                "date": "",
-                "timestamp": 0,
-                "snippet": "",
-                "labels": [],
-                "labelIds": [],
-                "is_unread": False,
-            }
-
-    # Bulk Operations
-    def bulk_operation(
-        self, message_ids: List[str], operation: Callable, *args
-    ) -> Dict[str, bool]:
+    def _build_summary(self, msg: Dict) -> Dict:
         """
-        Generic bulk operation executor.
-
-        Applies a given operation to multiple messages and returns the results.
+        Build a summary dict from a messages.get(format='metadata') response.
 
         Args:
-            message_ids: List of Gmail message IDs to process
-            operation: Callable function to execute on each message
-            *args: Additional arguments to pass to the operation function
+            msg: Raw Gmail API message resource with metadata headers
 
         Returns:
-            Dict mapping message IDs to operation success (True) or failure (False)
-
-        Example:
-            results = gmail_manager.bulk_operation(
-                ['msg1', 'msg2'],
-                gmail_manager.mark_as_read
-            )
-            # Returns: {'msg1': True, 'msg2': True}
+            Message summary dict (see get_message_summaries)
         """
-        results = {}
+        headers = msg.get("payload", {}).get("headers", [])
+        subject = ""
+        sender = ""
+        date = ""
+
+        for header in headers:
+            name = header.get("name", "")
+            if name == "Subject":
+                subject = header.get("value", "")
+            elif name == "From":
+                sender = header.get("value", "")
+            elif name == "Date":
+                date = header.get("value", "")
+
+        label_ids = msg.get("labelIds", [])
+        sender_name, sender_email = parse_sender(sender)
+
+        return {
+            "id": msg.get("id", ""),
+            "subject": subject or "(No Subject)",
+            "sender": sender or "Unknown",
+            "sender_name": sender_name,
+            "sender_email": sender_email,
+            "date": date,
+            "timestamp": parse_email_date(date),
+            "snippet": msg.get("snippet", ""),
+            "labels": self._get_label_names(label_ids),
+            "labelIds": label_ids,
+            "is_unread": "UNREAD" in label_ids,
+        }
+
+    @staticmethod
+    def _summary_placeholder(message_id: str) -> Dict:
+        """Placeholder summary for a message that failed to load."""
+        return {
+            "id": message_id,
+            "subject": "(Error loading message)",
+            "sender": "Unknown",
+            "sender_name": "",
+            "sender_email": "",
+            "date": "",
+            "timestamp": 0,
+            "snippet": "",
+            "labels": [],
+            "labelIds": [],
+            "is_unread": False,
+        }
+
+    # Bulk Operations
+    @retry_with_backoff()
+    def _batch_modify_call(self, body: Dict):
+        """Execute a batchModify API call (retried on transient failures)."""
+        return (
+            self.service.users()
+            .messages()
+            .batchModify(userId="me", body=body)
+            .execute()
+        )
+
+    def bulk_modify(
+        self,
+        message_ids: List[str],
+        add_label_ids: List[str] = None,
+        remove_label_ids: List[str] = None,
+    ) -> Dict[str, bool]:
+        """
+        Add/remove labels on multiple messages with a single batchModify call.
+
+        Gmail's batchModify accepts up to 1000 message IDs per call and is
+        atomic from our perspective: it either succeeds for all messages or
+        the call fails.
+
+        Args:
+            message_ids: Gmail message IDs to modify
+            add_label_ids: Label IDs to add (e.g. ["UNREAD"])
+            remove_label_ids: Label IDs to remove
+
+        Returns:
+            Dict mapping message IDs to success (True) or failure (False)
+        """
+        if not message_ids:
+            return {}
+
+        body: Dict[str, Any] = {"ids": list(message_ids)}
+        if add_label_ids:
+            body["addLabelIds"] = add_label_ids
+        if remove_label_ids:
+            body["removeLabelIds"] = remove_label_ids
+
+        try:
+            self._batch_modify_call(body)
+            success = True
+            self.logger.debug(f"Bulk modified {len(message_ids)} messages")
+        except Exception as e:
+            self.logger.error(
+                f"Bulk modify failed for {len(message_ids)} messages: {e}"
+            )
+            success = False
+
+        # batchModify is not guaranteed atomic server-side: even after a
+        # failed call, drop cached state that may reflect a partial apply.
+        self._invalidate_bulk(message_ids)
+        return {msg_id: success for msg_id in message_ids}
+
+    def _invalidate_bulk(self, message_ids: List[str]):
+        """Invalidate per-message caches, then clear label counts once."""
         for msg_id in message_ids:
-            results[msg_id] = operation(msg_id, *args)
+            self._invalidate_caches(msg_id, clear_label_counts=False)
+        self._label_details_cache.clear()
+
+    def _bulk_label_operation(
+        self, message_ids: List[str], label_name: str, add: bool
+    ) -> Dict[str, bool]:
+        """Resolve a label name and bulk add/remove it."""
+        label_id = self.get_label_id(label_name)
+        if not label_id:
+            self.logger.error(f"Label not found for bulk operation: {label_name}")
+            return {msg_id: False for msg_id in message_ids}
+        if add:
+            return self.bulk_modify(message_ids, add_label_ids=[label_id])
+        return self.bulk_modify(message_ids, remove_label_ids=[label_id])
+
+    def bulk_add_label(
+        self, message_ids: List[str], label_name: str
+    ) -> Dict[str, bool]:
+        """Add a label (by name) to multiple messages in one API call."""
+        return self._bulk_label_operation(message_ids, label_name, add=True)
+
+    def bulk_remove_label(
+        self, message_ids: List[str], label_name: str
+    ) -> Dict[str, bool]:
+        """Remove a label (by name) from multiple messages in one API call."""
+        return self._bulk_label_operation(message_ids, label_name, add=False)
+
+    def bulk_delete_messages(self, message_ids: List[str]) -> Dict[str, bool]:
+        """
+        Move multiple messages to Trash via the batch HTTP endpoint.
+
+        Gmail has no bulk trash API (batchDelete is permanent deletion, which
+        this app deliberately never uses), so individual trash calls are sent
+        through the batch endpoint: one HTTP round-trip per BATCH_CHUNK_SIZE
+        messages, with per-message success/failure.
+
+        Args:
+            message_ids: Gmail message IDs to trash
+
+        Returns:
+            Dict mapping message IDs to success (True) or failure (False).
+            Duplicate input IDs are collapsed.
+        """
+        fetched = self._batched_fetch(
+            message_ids,
+            lambda msg_id: self.service.users()
+            .messages()
+            .trash(userId="me", id=msg_id),
+        )
+        results = {msg_id: msg_id in fetched for msg_id in dict.fromkeys(message_ids)}
+        self._invalidate_bulk([msg_id for msg_id, ok in results.items() if ok])
         return results

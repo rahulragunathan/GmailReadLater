@@ -422,7 +422,7 @@ def add_read_later(message_id):
 def bulk_mark_read():
     """Bulk mark messages as read"""
     message_ids = validate_message_ids(request.get_json())
-    results = gmail_manager.bulk_operation(message_ids, gmail_manager.mark_as_read)
+    results = gmail_manager.bulk_modify(message_ids, remove_label_ids=["UNREAD"])
     return api_bulk_response("mark as read", results)
 
 
@@ -431,7 +431,7 @@ def bulk_mark_read():
 def bulk_mark_unread():
     """Bulk mark messages as unread"""
     message_ids = validate_message_ids(request.get_json())
-    results = gmail_manager.bulk_operation(message_ids, gmail_manager.mark_as_unread)
+    results = gmail_manager.bulk_modify(message_ids, add_label_ids=["UNREAD"])
     return api_bulk_response("mark as unread", results)
 
 
@@ -442,7 +442,7 @@ def bulk_add_label():
     data = request.get_json()
     message_ids = validate_message_ids(data)
     label = validate_label(data)
-    results = gmail_manager.bulk_operation(message_ids, gmail_manager.add_label, label)
+    results = gmail_manager.bulk_add_label(message_ids, label)
     return api_bulk_response(f"add label '{label}'", results)
 
 
@@ -453,9 +453,7 @@ def bulk_remove_label():
     data = request.get_json()
     message_ids = validate_message_ids(data)
     label = validate_label(data)
-    results = gmail_manager.bulk_operation(
-        message_ids, gmail_manager.remove_label, label
-    )
+    results = gmail_manager.bulk_remove_label(message_ids, label)
     return api_bulk_response(f"remove label '{label}'", results)
 
 
@@ -464,12 +462,18 @@ def bulk_remove_label():
 def bulk_delete():
     """Bulk delete (trash) messages"""
     message_ids = validate_message_ids(request.get_json())
-    results = gmail_manager.bulk_operation(message_ids, gmail_manager.delete_message)
+    results = gmail_manager.bulk_delete_messages(message_ids)
     return api_bulk_response("delete", results)
 
 
 if __name__ == "__main__":
+    # Dev server only: the app serves plain http on loopback, but oauthlib
+    # rejects OAuth callbacks over http unless this is set. Google permits
+    # http redirect URIs for localhost; production (Cloud Run) is https and
+    # runs under gunicorn, so this block never executes there.
+    os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
+
     logger.info(f"Starting Gmail Read Later App on http://127.0.0.1:{Config.PORT}")
     logger.info(f"Debug mode: {Config.FLASK_DEBUG}")
     logger.info(f"Configuration: {Config.get_summary()}")
-    app.run(host="127.0.0.1", port=Config.PORT, debug=Config.FLASK_DEBUG)
+    app.run(host="127.0.0.1", port=Config.PORT, debug=Config.FLASK_DEBUG, threaded=True)

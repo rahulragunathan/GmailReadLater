@@ -7,12 +7,17 @@ __pycache__/
 venv/
 env/
 .venv/
+.pytest_cache
 
 # Environment variables and secrets
 .env
 *.json
 !package.json
 !static/manifest.json
+
+# Ignore local Claude Code configurations
+.claude/settings.local.json
+.claude/worktrees/
 
 # IDE
 .idea/

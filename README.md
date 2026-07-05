@@ -8,7 +8,8 @@ A local Python web application for browsing and managing your Gmail emails. Navi
 |----------|-------------|
 | [Quick Start Guide](docs/QUICKSTART.md) | Get up and running in 5 minutes |
 | [Gmail API Setup](docs/GMAIL_SETUP.md) | Detailed Gmail API configuration |
-| [Architecture](docs/ARCHITECTURE.md) | System design and component overview |
+| [Architecture](ARCHITECTURE.md) | System design, diagram, and component overview |
+| [Roadmap](ROADMAP.md) | Planned phases, enhancements, known issues |
 | [UI Mockups](docs/MOCKUPS.md) | Visual interface documentation |
 
 ## Features
@@ -93,6 +94,9 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 ```bash
 pip install -r requirements.txt
+
+# For development (tests, formatting):
+pip install -r requirements-dev.txt
 ```
 
 ### 4. Set up Gmail API credentials
@@ -258,12 +262,15 @@ GmailReadLaterApp/
 │   ├── js/
 │   │   └── message-management.js  # Frontend JavaScript
 │   └── icons/             # PWA icons (you create these)
+├── tests/                  # pytest suite (Gmail API faked at HTTP boundary)
 ├── logs/                   # Server logs (auto-created)
+├── ARCHITECTURE.md         # System architecture + diagram
+├── ROADMAP.md              # Planned phases and enhancements
 └── docs/
-    ├── ARCHITECTURE.md    # System architecture
     ├── GMAIL_SETUP.md     # Gmail API setup guide
     ├── QUICKSTART.md      # Quick start guide
-    └── MOCKUPS.md         # UI mockups
+    ├── MOCKUPS.md         # UI mockups
+    └── architecture.*     # Diagram source (.drawio), render (.png), generator (.py)
 ```
 
 ## API Routes

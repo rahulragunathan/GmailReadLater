@@ -34,7 +34,10 @@ python app.py
 ├── static/
 │   ├── css/style.css           # All styling
 │   └── js/message-management.js # Client-side functionality
-└── docs/               # Documentation
+├── tests/              # pytest suite (Gmail API faked at HTTP boundary)
+├── ARCHITECTURE.md     # System architecture + diagram
+├── ROADMAP.md          # Planned phases, enhancements, known issues
+└── docs/               # Documentation + diagram source
 ```
 
 ## Key Files
@@ -87,7 +90,13 @@ Multi-level TTL-based caching via `CacheStore` class in `gmail_manager.py`:
 - `_summary_cache` - Message summaries (metadata only, no body)
 - `_label_details_cache` - Label counts (messagesTotal, messagesUnread)
 
-Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True)` after any email modification. This is handled automatically by `_modify_message()` wrapper.
+Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True)` after any email modification. Single-message operations handle this via the `_modify_message()` wrapper; bulk operations (`bulk_modify()`, `bulk_delete_messages()`) invalidate per-message caches and clear label counts **once** after the whole operation.
+
+### Gmail API Batching
+Multi-item reads go through the Gmail batch HTTP endpoint instead of one request per item:
+- `_execute_batch(keyed_requests)` executes up to `BATCH_CHUNK_SIZE` (40) requests per HTTP round-trip, returning per-item `(response, exception)` pairs; a failed item never fails the batch.
+- `get_message_summaries()` and `_get_label_details_many()` batch their cache misses this way.
+- Bulk label changes use the native `users().messages().batchModify()` API (single call, up to 1000 ids). Bulk trash sends individual `trash()` calls through the batch endpoint (Gmail has no bulk trash; `batchDelete` is permanent deletion and must never be used).
 
 Automatic cleanup: `CacheStore` removes expired entries every 10 set operations.
 
@@ -125,7 +134,18 @@ When making changes to the codebase:
 
 ## Testing
 
-No automated tests. Test manually via browser at http://127.0.0.1:5000
+Automated tests live in `tests/` and run with pytest:
+
+```bash
+.venv/bin/pytest
+```
+
+- Development follows strict TDD: write a failing test before any production code change.
+- The Gmail API is faked at the HTTP boundary (`HttpMockSequence` + static discovery in `tests/conftest.py`), so tests exercise the real client-library code paths with no network access.
+- Flask route tests inject `FakeGmailManager` (see `tests/conftest.py`); CSRF is disabled in test config.
+- Dev dependencies: `pip install -r requirements-dev.txt`.
+
+Manual browser verification at http://127.0.0.1:5000 remains the end-to-end check before each phase is committed.
 
 ## OAuth Routes
 
@@ -140,10 +160,10 @@ No automated tests. Test manually via browser at http://127.0.0.1:5000
 
 ### Adding Gmail functionality
 1. Add method to `GmailManager` class in `gmail_manager.py`
-2. Use `@retry_with_backoff()` decorator for API calls
-3. For modifications, use `_modify_message()` wrapper which handles cache invalidation automatically
+2. Use `@retry_with_backoff()` decorator for API calls; for multi-item reads, batch cache misses through `_execute_batch()` in `BATCH_CHUNK_SIZE` chunks
+3. For single-message modifications, use `_modify_message()` wrapper which handles cache invalidation automatically; for bulk modifications use `bulk_modify()` (batchModify) or `bulk_delete_messages()` (trash via batch endpoint)
 4. For read-only operations, cache results using the appropriate `CacheStore`
 
 ### Modifying email counts display
-- Counts come from `_get_label_details()` in `gmail_manager.py`
+- Counts come from `_get_label_details_many()` in `gmail_manager.py` (batched, cached)
 - Hierarchy view renders counts in `templates/hierarchy.html`

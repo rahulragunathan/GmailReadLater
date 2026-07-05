@@ -158,6 +158,7 @@ main {
     padding: 20px;
     text-decoration: none;
     color: var(--text-primary);
+    cursor: pointer;
     transition: all 0.2s;
     box-shadow: var(--shadow);
     border: 1px solid var(--border-color);

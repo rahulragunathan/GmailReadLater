@@ -55,6 +55,7 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+from exceptions import AuthenticationError
 from logger import AppLogger
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
@@ -148,16 +149,26 @@ class GmailAuthenticator:
 
         Returns:
             True if authentication succeeded
-        """
-        # Create a new flow with the same redirect_uri
-        flow = Flow.from_client_secrets_file(
-            self.credentials_file,
-            scopes=SCOPES,
-            redirect_uri=redirect_uri,
-        )
 
+        Raises:
+            AuthenticationError: If no flow was started in this process.
+                The token exchange must reuse the exact Flow that generated
+                the authorization URL — it holds the PKCE code verifier, and
+                Google rejects the exchange without it ("invalid_grant:
+                Missing code verifier").
+        """
+        flow = self._flow
+        if flow is None:
+            raise AuthenticationError(
+                "OAuth sign-in was not started in this server session, so the "
+                "PKCE code verifier is missing (did the server restart "
+                "mid-sign-in?). Visit /authorize to restart sign-in."
+            )
+
+        flow.redirect_uri = redirect_uri
         flow.fetch_token(authorization_response=authorization_response)
         self.creds = flow.credentials
+        self._flow = None  # single-use: a new /authorize starts a fresh flow
 
         self.logger.info("OAuth callback successful, saving credentials")
         self._save_credentials()
