@@ -61,6 +61,11 @@ const MessageManager = (function() {
         currentLabel: '',
         readLaterLabel: 'Read Later',
 
+        // Header totals (whole label, not just loaded cards) + lazy loading
+        totalEmails: 0,
+        totalUnread: 0,
+        loadingMore: false,
+
         // Sorting/grouping/filtering state
         currentSort: 'date',
         currentOrder: 'desc',
@@ -357,6 +362,7 @@ const MessageManager = (function() {
             );
             if (!card) return;
 
+            const wasUnread = card.classList.contains('unread');
             const removesFromThisView =
                 action === 'delete' ||
                 (action === 'remove-read-later' &&
@@ -364,12 +370,16 @@ const MessageManager = (function() {
 
             if (removesFromThisView) {
                 card.remove();
+                state.totalEmails -= 1;
+                if (wasUnread) state.totalUnread -= 1;
             } else if (action === 'mark-read') {
+                if (wasUnread) state.totalUnread -= 1;
                 card.classList.remove('unread');
                 card.classList.add('read');
                 const dot = card.querySelector('.unread-indicator');
                 if (dot) dot.remove();
             } else if (action === 'mark-unread') {
+                if (!wasUnread) state.totalUnread += 1;
                 card.classList.remove('read');
                 card.classList.add('unread');
                 if (!card.querySelector('.unread-indicator')) {
@@ -382,23 +392,94 @@ const MessageManager = (function() {
             // add-read-later has no visual marker in list views
         });
         updateVisibleCount();
-        updateEmailsHeaderCount();
+        renderEmailsHeader();
     }
 
     /**
-     * Rewrite the "N Emails (M Unread)" heading from the cards currently
-     * in the DOM (the reload this replaced used to refresh it server-side).
+     * Rewrite the "N Emails (M Unread)" heading from state totals. Totals
+     * cover the whole label (server-provided), not just loaded cards, so
+     * they survive lazy loading; bulk operations adjust them by delta.
      */
-    function updateEmailsHeaderCount() {
-        const header = document.querySelector('.emails-section h2');
+    function renderEmailsHeader() {
+        const header = document.getElementById('emailsHeader');
         if (!header) return;
-        const total = document.querySelectorAll('.message-card').length;
-        const unread = document.querySelectorAll('.message-card.unread').length;
+        const total = Math.max(0, state.totalEmails);
+        const unread = Math.max(0, state.totalUnread);
         let text = `${total} Email${total !== 1 ? 's' : ''}`;
         if (unread > 0) {
             text += ` (${unread} Unread)`;
         }
         header.textContent = text;
+    }
+
+    /**
+     * Lazily load further pages of the current folder as the user scrolls
+     * (the server renders only the first MESSAGES_PER_PAGE cards).
+     */
+    function initializeInfiniteScroll() {
+        const sentinel = document.getElementById('loadMoreSentinel');
+        if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+
+        const observer = new IntersectionObserver(async function(entries) {
+            if (!entries.some(e => e.isIntersecting) || state.loadingMore) {
+                return;
+            }
+            state.loadingMore = true;
+            try {
+                const labelPath = (sentinel.dataset.labelPath || '')
+                    .split('/').map(encodeURIComponent).join('/');
+                const offset = parseInt(sentinel.dataset.nextOffset, 10) || 0;
+                const result = await callApi(
+                    `/api/hierarchy/${labelPath}/messages?offset=${offset}`,
+                    { method: 'GET' }
+                );
+                appendMessageCards(result.data.html);
+                sentinel.dataset.nextOffset = result.data.next_offset;
+                if (!result.data.has_more) {
+                    observer.disconnect();
+                    sentinel.remove();
+                }
+            } catch (error) {
+                console.error('Failed to load more messages:', error);
+                observer.disconnect();
+                sentinel.textContent = 'Could not load more — refresh to retry.';
+            } finally {
+                state.loadingMore = false;
+            }
+        }, { rootMargin: '400px' });
+
+        observer.observe(sentinel);
+    }
+
+    /** Append a rendered chunk of cards, preserving view state. */
+    function appendMessageCards(html) {
+        const messageList = document.getElementById('messageList');
+        if (!messageList || !html) return;
+
+        if (state.groupedBySender) ungroupMessages();
+
+        const staging = document.createElement('div');
+        staging.innerHTML = html;
+        Array.from(staging.querySelectorAll('.message-card')).forEach(card => {
+            const checkbox = card.querySelector('.message-checkbox');
+            if (checkbox) checkbox.classList.toggle('hidden', !state.selectMode);
+            messageList.appendChild(card);
+        });
+
+        if (state.groupedBySender) groupMessagesBySender();
+        sortMessages();
+        refreshSenderFilter();
+        applyFilter();
+    }
+
+    /** Rebuild the sender-filter dropdown after new cards arrive. */
+    function refreshSenderFilter() {
+        const container = document.getElementById('senderFilterContainer');
+        if (!container) return;
+        const dropdown = container.querySelector('.sender-filter-dropdown');
+        if (dropdown) dropdown.remove();
+        container.style.display = '';
+        initializeSenderFilter();
     }
 
     /**
@@ -636,33 +717,48 @@ const MessageManager = (function() {
         return { sender, name: sender.trim(), email: '' };
     }
 
+    /**
+     * Canonical grouping/filter key for a sender: the display name alone,
+     * so the same sender under multiple addresses forms one group. Falls
+     * back to email, then the raw sender string, when there's no name.
+     */
+    function senderGroupKey(info) {
+        return (info.name || info.email || info.sender || '').trim();
+    }
+
     function groupMessagesBySender() {
         const messageList = document.getElementById('messageList');
         if (!messageList) return;
 
         const messages = Array.from(messageList.children);
         const grouped = {};
-        const senderInfoMap = {};
+        const groupEmails = {};
 
         messages.forEach(msg => {
             const info = getSenderInfo(msg);
-            const sender = info.sender;
-            if (!grouped[sender]) {
-                grouped[sender] = [];
-                senderInfoMap[sender] = info;
+            const key = senderGroupKey(info);
+            if (!grouped[key]) {
+                grouped[key] = [];
+                groupEmails[key] = new Set();
             }
-            grouped[sender].push(msg);
+            grouped[key].push(msg);
+            if (info.email) groupEmails[key].add(info.email);
         });
 
         messageList.innerHTML = '';
 
-        Object.keys(grouped).sort().forEach(sender => {
+        Object.keys(grouped).sort((a, b) =>
+            a.toLowerCase().localeCompare(b.toLowerCase())
+        ).forEach(sender => {
             const group = document.createElement('div');
             group.className = 'sender-group';
 
-            const info = senderInfoMap[sender];
-            const displayName = info.name || sender;
-            const emailHtml = info.email ? `<span class="sender-group-email">${escapeHtml(info.email)}</span>` : '';
+            const displayName = sender;
+            // Only show an email when the whole group shares one address
+            const emails = Array.from(groupEmails[sender]);
+            const emailHtml = emails.length === 1
+                ? `<span class="sender-group-email">${escapeHtml(emails[0])}</span>`
+                : '';
 
             const header = document.createElement('div');
             header.className = 'sender-group-header';
@@ -720,22 +816,23 @@ const MessageManager = (function() {
 
         messageCards.forEach(card => {
             const info = getSenderInfo(card);
-            const sender = info.sender;
-            if (sender) {
-                if (!senderData[sender]) {
-                    senderData[sender] = { info, count: 0 };
+            const key = senderGroupKey(info);
+            if (key) {
+                if (!senderData[key]) {
+                    senderData[key] = { count: 0, emails: new Set() };
                 }
-                senderData[sender].count++;
+                senderData[key].count++;
+                if (info.email) senderData[key].emails.add(info.email);
             }
         });
 
         return Object.keys(senderData)
-            .map(sender => {
-                const { info, count } = senderData[sender];
+            .map(key => {
+                const { count, emails } = senderData[key];
                 return {
-                    sender: sender,
-                    displayName: info.name || sender,
-                    email: info.email,
+                    sender: key,
+                    displayName: key,
+                    email: emails.size === 1 ? Array.from(emails)[0] : '',
                     count: count
                 };
             })
@@ -791,8 +888,8 @@ const MessageManager = (function() {
                 let visibleCount = 0;
 
                 messages.forEach(card => {
-                    const sender = card.querySelector('.message-sender').textContent;
-                    const shouldShow = senderMatchesFilter(sender, state.filteredSenders);
+                    const key = senderGroupKey(getSenderInfo(card));
+                    const shouldShow = senderMatchesFilter(key, state.filteredSenders);
                     card.classList.toggle('filtered-out', !shouldShow);
                     if (shouldShow) visibleCount++;
                 });
@@ -802,8 +899,8 @@ const MessageManager = (function() {
         } else {
             const messages = messageList.querySelectorAll('.message-card');
             messages.forEach(card => {
-                const sender = card.querySelector('.message-sender').textContent;
-                const shouldShow = senderMatchesFilter(sender, state.filteredSenders);
+                const key = senderGroupKey(getSenderInfo(card));
+                const shouldShow = senderMatchesFilter(key, state.filteredSenders);
                 card.classList.toggle('filtered-out', !shouldShow);
             });
         }
@@ -1000,11 +1097,20 @@ const MessageManager = (function() {
             return;
         }
 
+        // Header totals cover the whole label (server-provided), not just
+        // the cards rendered so far
+        const emailsHeader = document.getElementById('emailsHeader');
+        if (emailsHeader) {
+            state.totalEmails = parseInt(emailsHeader.dataset.total, 10) || 0;
+            state.totalUnread = parseInt(emailsHeader.dataset.unread, 10) || 0;
+        }
+
         initializeRandomEmail(messageIds);
         initializeSelectionMode();
         initializeSelectAllButtons();
         initializeCheckboxHandlers();
         initializeCardNavigation();
+        initializeInfiniteScroll();
         initializeBulkActions(readLaterLabel);
         initializeSenderGroups();
         initializeSortingAndGrouping();

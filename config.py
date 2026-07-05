@@ -61,6 +61,11 @@ class Config:
     # Logging Configuration
     LOG_LEVEL = os.getenv("APP_LOG_LEVEL", "INFO")
 
+    # UI Configuration
+    # Messages rendered per page in folder views; further chunks load on
+    # scroll via the fragment endpoint
+    MESSAGES_PER_PAGE = int(os.getenv("MESSAGES_PER_PAGE", "100"))
+
     # Gmail API Configuration
     GMAIL_API_TIMEOUT = int(os.getenv("GMAIL_API_TIMEOUT", "60"))
     GMAIL_MAX_RETRIES = int(os.getenv("GMAIL_MAX_RETRIES", "5"))
@@ -82,6 +87,8 @@ class Config:
             raise ValueError("GMAIL_MAX_RETRIES must be non-negative")
         if cls.GMAIL_CACHE_TTL < 0:
             raise ValueError("GMAIL_CACHE_TTL must be non-negative")
+        if cls.MESSAGES_PER_PAGE <= 0:
+            raise ValueError("MESSAGES_PER_PAGE must be positive")
 
     @classmethod
     def get_summary(cls):

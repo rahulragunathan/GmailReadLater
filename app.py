@@ -245,10 +245,24 @@ def hierarchy(label_path):
         # Get immediate children and emails at this level
         children = gmail_manager.get_immediate_children(label_path)
         messages = gmail_manager.get_label_messages(label_path, recursive=False)
-        summaries = gmail_manager.get_message_summaries(messages) if messages else []
+
+        # Render only the first page; further chunks load on scroll via
+        # /api/hierarchy/<label>/messages
+        page = messages[: Config.MESSAGES_PER_PAGE]
+        summaries = gmail_manager.get_message_summaries(page) if page else []
+        total_count = len(messages)
+        has_more = total_count > len(page)
+
+        unread_count = sum(1 for s in summaries if s.get("is_unread"))
+        if has_more:
+            # Loaded subset can't see all unread; use exact label counts
+            counts = gmail_manager.get_label_counts(label_path)
+            if counts:
+                unread_count = counts.get("messagesUnread", unread_count)
 
         logger.debug(
-            f"Found {len(children)} children and {len(summaries)} messages at {label_path}"
+            f"Found {len(children)} children and {len(summaries)}/{total_count} "
+            f"messages at {label_path}"
         )
 
         # Build breadcrumbs
@@ -263,6 +277,10 @@ def hierarchy(label_path):
             current_label=label_path,
             children=children,
             messages=summaries,
+            total_count=total_count,
+            unread_count=unread_count,
+            has_more=has_more,
+            next_offset=len(page),
             breadcrumbs=breadcrumbs,
             read_later_label=Config.READ_LATER_LABEL,
         )
@@ -415,6 +433,26 @@ def add_read_later(message_id):
     """Add Read Later label to a message"""
     gmail_manager.add_label(message_id, Config.READ_LATER_LABEL)
     return api_success()
+
+
+@app.route("/api/hierarchy/<path:label_path>/messages")
+@api_handler
+def hierarchy_messages(label_path):
+    """Fragment endpoint: rendered message cards for one pagination chunk."""
+    offset = max(0, request.args.get("offset", type=int, default=0))
+    page_size = Config.MESSAGES_PER_PAGE
+
+    messages = gmail_manager.get_label_messages(label_path, recursive=False)
+    chunk = messages[offset : offset + page_size]
+    summaries = gmail_manager.get_message_summaries(chunk) if chunk else []
+
+    return api_success(
+        {
+            "html": render_template("_message_cards.html", messages=summaries),
+            "next_offset": offset + len(chunk),
+            "has_more": offset + len(chunk) < len(messages),
+        }
+    )
 
 
 @app.route("/api/bulk/mark-read", methods=["POST"])

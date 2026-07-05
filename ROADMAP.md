@@ -11,6 +11,11 @@ getting lost.
   counts), single-call bulk operations via `batchModify`, trash via the
   batch endpoint, threaded dev server, DOM updates instead of full-page
   reload after bulk actions.
+- [x] **Interim — browsing fixes** (2026-07-05): hierarchy views render the
+  first `MESSAGES_PER_PAGE` (default 100) messages and lazy-load the rest
+  on scroll via `/api/hierarchy/<label>/messages`; sender grouping and the
+  sender filter key on the display name only, so one sender using several
+  addresses forms a single group.
 - [ ] **Phase 2 — Cloud Run deployment**: Dockerfile + gunicorn, dynamic
   host/port, `APP_BASE_URL`-based OAuth redirect, token storage in GCS,
   `credentials.json` via Secret Manager, app-level auth gate restricted to
@@ -35,6 +40,13 @@ getting lost.
   style values are currently dropped during sanitization. Add
   `bleach[css]` (tinycss2-backed `CSSSanitizer`) to preserve safe inline
   styles in rendered newsletters.
+- **JavaScript test harness**: message-management.js has no automated
+  tests; both regressions found in browser testing so far (missing
+  navigation-context save on card click, infinite-scroll initializer never
+  wired into initialize()) were JS wiring bugs invisible to the Python
+  suite. A minimal jsdom/vitest setup exercising initialize() against
+  fixture HTML would catch this class. Alternatively arrives for free if
+  Phase 3 slims the JS.
 - **Offline reading via service worker**: deliberately rejected for now
   (iOS has no background sync and evicts storage); revisit only if
   reading on a plane becomes a real need.

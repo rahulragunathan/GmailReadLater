@@ -1,0 +1,5 @@
+{# Fragment: message cards only, appended by infinite scroll #}
+{% from "macros.html" import message_card %}
+{% for message in messages %}
+{{ message_card(message) }}
+{% endfor %}

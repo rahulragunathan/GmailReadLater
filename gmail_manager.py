@@ -1088,6 +1088,19 @@ class GmailManager:
 
         return details
 
+    def get_label_counts(self, label_name: str) -> Optional[Dict]:
+        """
+        Exact message counts for a single label (cached, batched fetch).
+
+        Returns:
+            Label resource with messagesTotal / messagesUnread, or None if
+            the label doesn't exist or the fetch failed.
+        """
+        label_id = self.get_label_id(label_name)
+        if not label_id:
+            return None
+        return self._get_label_details_many([label_id]).get(label_id)
+
     def get_immediate_children(self, parent_label: str) -> List[Dict]:
         """Get only direct children of a label (not all descendants)"""
         all_labels = self.get_labels()

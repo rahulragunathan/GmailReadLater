@@ -1071,3 +1071,12 @@ main {
         margin-left: 0;
     }
 }
+
+/* Infinite-scroll sentinel shown below the message list while more
+   pages remain */
+.load-more-sentinel {
+    text-align: center;
+    color: var(--text-secondary);
+    padding: 16px;
+    font-size: 14px;
+}

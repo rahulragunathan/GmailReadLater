@@ -117,7 +117,12 @@ class FakeGmailManager:
         self.messages = []
         self.summaries = []
         self.message_details = {}
+        self.label_counts = None
         self.calls = []
+
+    def get_label_counts(self, label_name):
+        self.calls.append(("get_label_counts", label_name))
+        return self.label_counts
 
     def get_immediate_children(self, label_path):
         self.calls.append(("get_immediate_children", label_path))

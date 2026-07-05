@@ -68,13 +68,17 @@
 <!-- Emails Section -->
 {% if messages %}
 <div class="emails-section">
-    {% set unread_count = messages|selectattr('is_unread')|list|length %}
-    <h2>{{ messages|length }} Email{{ 's' if messages|length != 1 else '' }}{% if unread_count > 0 %} ({{ unread_count }} Unread){% endif %}</h2>
+    <h2 id="emailsHeader" data-total="{{ total_count }}" data-unread="{{ unread_count }}">{{ total_count }} Email{{ 's' if total_count != 1 else '' }}{% if unread_count > 0 %} ({{ unread_count }} Unread){% endif %}</h2>
     <div id="messageList" class="message-list">
         {% for message in messages %}
         {{ message_card(message) }}
         {% endfor %}
     </div>
+    {% if has_more %}
+    <div id="loadMoreSentinel" class="load-more-sentinel"
+         data-next-offset="{{ next_offset }}"
+         data-label-path="{{ current_label }}">Loading more…</div>
+    {% endif %}
 </div>
 {% elif not children %}
 <div class="empty-state">
