@@ -47,7 +47,7 @@
         <mxCell id="15" value="Fetch /&lt;div&gt;modify&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeColor=#d04a02;strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#d04a02;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="7" target="8">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="16" value="&lt;font color=&quot;light-dark(#000000,#b59dff)&quot;&gt;Batched reads (≤40 per call)&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.222;exitY=0;exitDx=0;exitDy=0;entryX=0.333;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;jumpStyle=gap;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="11">
+        <mxCell id="16" value="&lt;font color=&quot;light-dark(#000000,#b59dff)&quot;&gt;Batched reads (≤10 per call)&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.222;exitY=0;exitDx=0;exitDy=0;entryX=0.333;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;jumpStyle=gap;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="11">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="450" y="265"/>

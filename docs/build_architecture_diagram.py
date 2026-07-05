@@ -211,7 +211,7 @@ edge(routes, manager, color=COLOR_GATEWAY_ORANGE,
 # manager -> Gmail API: batched reads, lane y=265
 edge(manager, gmail_api, color=COLOR_ORCH_PURPLE,
      color_dark=COLOR_ORCH_PURPLE_DARK,
-     label="Batched reads (≤40 per call)",
+     label="Batched reads (≤10 per call)",
      waypoints=[(450, 265), (1000, 265)],
      exitX=0.222, exitY=0, entryX=0.333, entryY=1, jump=True,
      label_x=-100)

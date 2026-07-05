@@ -90,7 +90,7 @@ class TestBatchedSummaries:
 
         assert summaries[0]["subject"] == "Good"
         assert summaries[1]["id"] == "m2"
-        assert summaries[1]["subject"] == "(Error loading message)"
+        assert summaries[1]["subject"] == "Message not loaded — refresh to try again"
 
     def test_chunking_splits_into_multiple_batch_calls(
         self, manager_factory, monkeypatch
@@ -306,8 +306,8 @@ class TestBatchFailureDegradation:
         manager.get_labels()
         summaries = manager.get_message_summaries([{"id": "m1"}, {"id": "m2"}])
         assert [s["subject"] for s in summaries] == [
-            "(Error loading message)",
-            "(Error loading message)",
+            "Message not loaded — refresh to try again",
+            "Message not loaded — refresh to try again",
         ]
 
     def test_label_details_batch_failure_defaults_counts_to_zero(
@@ -398,6 +398,99 @@ class TestBulkModifyFailureInvalidation:
         children = manager.get_immediate_children("Media Archive")
         tech = next(c for c in children if c["short_name"] == "Tech")
         assert tech["unread_count"] == 0
+
+
+class TestPerItemRetry:
+    """Retryable per-item failures (429/5xx) inside a batch are re-batched
+    with backoff; non-retryable ones are not. Confirmed in production:
+    Gmail's per-user concurrency cap 429s items in wide batches."""
+
+    def test_default_chunk_size_stays_under_concurrency_cap(self, manager_factory):
+        """11 misses must split into two batch calls (10 + 1) by default."""
+        ids = [f"m{i}" for i in range(1, 12)]
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                make_batch_response(
+                    [
+                        (mid, 200, metadata_message(mid, f"S{mid}", "a@b.com", "", []))
+                        for mid in ids[:10]
+                    ]
+                ),
+                make_batch_response(
+                    [("m11", 200, metadata_message("m11", "Sm11", "a@b.com", "", []))]
+                ),
+            ]
+        )
+        manager.get_labels()
+        summaries = manager.get_message_summaries([{"id": mid} for mid in ids])
+        assert [s["subject"] for s in summaries] == [f"S{mid}" for mid in ids]
+
+    def test_429_item_is_rebatched_and_succeeds(self, manager_factory, no_retry_sleep):
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                make_batch_response(
+                    [
+                        ("m1", 200, metadata_message("m1", "Good", "a@b.com", "", [])),
+                        (
+                            "m2",
+                            429,
+                            {"error": {"code": 429, "message": "concurrency"}},
+                        ),
+                    ]
+                ),
+                # Retry round contains only the failed item:
+                make_batch_response(
+                    [
+                        (
+                            "m2",
+                            200,
+                            metadata_message("m2", "Recovered", "a@b.com", "", []),
+                        )
+                    ]
+                ),
+            ]
+        )
+        manager.get_labels()
+        summaries = manager.get_message_summaries([{"id": "m1"}, {"id": "m2"}])
+        assert [s["subject"] for s in summaries] == ["Good", "Recovered"]
+
+    def test_retry_gives_up_after_max_retries(self, manager_factory, no_retry_sleep):
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                make_batch_response([("m1", 429, {"error": {"code": 429}})]),
+                make_batch_response([("m1", 429, {"error": {"code": 429}})]),
+            ],
+            max_retries=1,
+        )
+        manager.get_labels()
+        summaries = manager.get_message_summaries([{"id": "m1"}])
+        assert summaries[0]["subject"] == "Message not loaded — refresh to try again"
+
+    def test_non_retryable_item_gets_single_attempt(self, manager_factory, monkeypatch):
+        import gmail_manager as gm_mod
+
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                make_batch_response([("m1", 404, {"error": {"code": 404}})]),
+            ]
+        )
+        manager.get_labels()
+
+        calls = []
+        original = gm_mod.GmailManager._execute_batch
+
+        def counting(self, keyed_requests):
+            calls.append(len(keyed_requests))
+            return original(self, keyed_requests)
+
+        monkeypatch.setattr(gm_mod.GmailManager, "_execute_batch", counting)
+        summaries = manager.get_message_summaries([{"id": "m1"}])
+        assert summaries[0]["subject"] == "Message not loaded — refresh to try again"
+        assert calls == [1]  # exactly one batch attempt, no retry for 404
 
 
 class TestBulkApiRoutes:

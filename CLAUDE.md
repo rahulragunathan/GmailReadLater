@@ -94,7 +94,7 @@ Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True
 
 ### Gmail API Batching
 Multi-item reads go through the Gmail batch HTTP endpoint instead of one request per item:
-- `_execute_batch(keyed_requests)` executes up to `BATCH_CHUNK_SIZE` (40) requests per HTTP round-trip, returning per-item `(response, exception)` pairs; a failed item never fails the batch.
+- `_execute_batch(keyed_requests)` executes up to `BATCH_CHUNK_SIZE` (10 — Gmail runs batch items concurrently and caps per-user concurrency) requests per HTTP round-trip, returning per-item `(response, exception)` pairs; a failed item never fails the batch. `_batched_fetch()` re-batches per-item 429/5xx failures with backoff before degrading.
 - `get_message_summaries()` and `_get_label_details_many()` batch their cache misses this way.
 - Bulk label changes use the native `users().messages().batchModify()` API (single call, up to 1000 ids). Bulk trash sends individual `trash()` calls through the batch endpoint (Gmail has no bulk trash; `batchDelete` is permanent deletion and must never be used).
 

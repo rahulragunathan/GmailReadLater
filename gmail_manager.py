@@ -108,10 +108,11 @@ DEFAULT_CACHE_TTL = 300  # 5 minutes
 DEFAULT_RETRY_DELAY = 1.0
 DEFAULT_BACKOFF_FACTOR = 2.0
 MAX_PAGE_SIZE = 500  # Gmail API max per request
-# Requests per call to the Gmail batch HTTP endpoint. Gmail allows up to 100
-# but recommends staying lower to avoid per-user rate limiting (each
-# messages.get costs 5 quota units against a 250 units/sec/user budget).
-BATCH_CHUNK_SIZE = 40
+# Requests per call to the Gmail batch HTTP endpoint. Gmail executes a
+# batch's requests CONCURRENTLY and enforces a per-user concurrency cap
+# (~10-15): 40-wide batches produced per-item 429 "Too many concurrent
+# requests for user" errors in production, so stay at 10.
+BATCH_CHUNK_SIZE = 10
 
 
 # HTML sanitization configuration for email content
@@ -590,6 +591,11 @@ class GmailManager:
         missing entries in the result rather than raised exceptions, so a
         partial outage degrades the page instead of killing it.
 
+        Items that fail with a retryable error (429 — notably Gmail's
+        per-user concurrency cap — or 5xx) are re-batched with exponential
+        backoff up to self.max_retries additional rounds before being
+        dropped from the result.
+
         Args:
             keys: Item keys (message or label IDs); duplicates collapsed
             build_request: Callable mapping a key to an HttpRequest
@@ -599,25 +605,54 @@ class GmailManager:
             Failed keys are absent.
         """
         responses: Dict[str, Any] = {}
-        unique_keys = list(dict.fromkeys(keys))
+        pending = list(dict.fromkeys(keys))
+        delay = DEFAULT_RETRY_DELAY
 
-        for start in range(0, len(unique_keys), BATCH_CHUNK_SIZE):
-            chunk = unique_keys[start : start + BATCH_CHUNK_SIZE]
-            keyed_requests = [(key, build_request(key)) for key in chunk]
-            try:
-                results = self._execute_batch(keyed_requests)
-            except Exception as e:
-                self.logger.error(f"Batch request failed for {len(chunk)} items: {e}")
-                continue
+        for attempt in range(self.max_retries + 1):
+            if attempt > 0:
+                self.logger.info(
+                    f"Retrying {len(pending)} rate-limited batch items "
+                    f"(attempt {attempt + 1}/{self.max_retries + 1})"
+                )
+                time.sleep(delay)
+                delay *= DEFAULT_BACKOFF_FACTOR
 
-            for key in chunk:
-                response, exception = results.get(key, (None, None))
-                if response is None or exception is not None:
-                    self.logger.error(f"Batch item {key} failed: {exception}")
-                else:
-                    responses[key] = response
+            retryable: List[str] = []
+            for start in range(0, len(pending), BATCH_CHUNK_SIZE):
+                chunk = pending[start : start + BATCH_CHUNK_SIZE]
+                keyed_requests = [(key, build_request(key)) for key in chunk]
+                try:
+                    results = self._execute_batch(keyed_requests)
+                except Exception as e:
+                    self.logger.error(
+                        f"Batch request failed for {len(chunk)} items: {e}"
+                    )
+                    continue
+
+                for key in chunk:
+                    response, exception = results.get(key, (None, None))
+                    if response is not None and exception is None:
+                        responses[key] = response
+                    elif self._is_retryable_item(exception):
+                        retryable.append(key)
+                    else:
+                        self.logger.error(f"Batch item {key} failed: {exception}")
+
+            pending = retryable
+            if not pending:
+                break
+
+        for key in pending:
+            self.logger.error(f"Batch item {key} still rate-limited after retries")
 
         return responses
+
+    @staticmethod
+    def _is_retryable_item(exception) -> bool:
+        """True for per-item errors worth re-batching (429 or 5xx)."""
+        return isinstance(exception, HttpError) and (
+            exception.resp.status >= 500 or exception.resp.status == 429
+        )
 
     @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:
@@ -1266,8 +1301,8 @@ class GmailManager:
         """Placeholder summary for a message that failed to load."""
         return {
             "id": message_id,
-            "subject": "(Error loading message)",
-            "sender": "Unknown",
+            "subject": "Message not loaded — refresh to try again",
+            "sender": "—",
             "sender_name": "",
             "sender_email": "",
             "date": "",

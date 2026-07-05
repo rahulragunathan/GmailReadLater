@@ -35,20 +35,24 @@ with the drawio skill's `validate.py` / `render_png.py`).
    per call).
 4. `get_message_summaries()` serves cached summaries and fetches all misses
    through the **Gmail batch HTTP endpoint** — up to `BATCH_CHUNK_SIZE`
-   (40) `messages.get(format=metadata)` requests per HTTP round-trip,
-   instead of one round-trip per message.
+   (10) `messages.get(format=metadata)` requests per HTTP round-trip,
+   instead of one round-trip per message. (Gmail executes a batch's items
+   concurrently and caps per-user concurrency, so wider batches trigger
+   per-item 429s.)
 5. Jinja renders the folder page server-side.
 
-A 100-message folder therefore costs ~4 HTTP round-trips cold (labels +
-counts batch + list + 3 summary batches) instead of 100+, and ~0 warm.
+A 100-message folder therefore costs ~13 HTTP round-trips cold (labels +
+counts batch + list + 10 summary batches) instead of 100+, and ~0 warm.
 
 ## Batching design
 
 - `_batched_fetch(keys, build_request)` is the shared mechanism for
-  multi-item reads: it deduplicates keys, chunks them at 40 per round-trip
-  through `_execute_batch()`, and degrades failures per item — a failed
-  item (or even a failed batch call) yields a placeholder summary / zero
-  counts / per-message failure flag, never a failed page.
+  multi-item reads: it deduplicates keys, chunks them at 10 per round-trip
+  through `_execute_batch()`, re-batches per-item 429/5xx failures with
+  exponential backoff (up to `max_retries` rounds), and only then degrades
+  per item — a failed item (or even a failed batch call) yields a
+  placeholder summary / zero counts / per-message failure flag, never a
+  failed page.
 - Whole-batch transport failures (429/5xx/network) retry with exponential
   backoff via `@retry_with_backoff()`.
 - Bulk label changes (mark read/unread, add/remove label) use Gmail's

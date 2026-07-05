@@ -35,11 +35,6 @@ getting lost.
   style values are currently dropped during sanitization. Add
   `bleach[css]` (tinycss2-backed `CSSSanitizer`) to preserve safe inline
   styles in rendered newsletters.
-- **Per-item retry inside batch responses**: `_execute_batch` retries the
-  whole batch on transport-level 429/5xx, but an individual failed item
-  within an otherwise-successful batch is not retried (it degrades to a
-  placeholder/zero-count). Could collect retryable per-item failures and
-  re-batch them once.
 - **Offline reading via service worker**: deliberately rejected for now
   (iOS has no background sync and evicts storage); revisit only if
   reading on a plane becomes a real need.
@@ -98,13 +93,11 @@ getting lost.
 - Folder count badges on the hierarchy page are not updated in place after
   bulk operations (message cards are); counts refresh on next navigation
   because the label-details cache is invalidated.
-- **Transient "(Error loading message)" placeholder cards** (observed
-  2026-07-05: 67 placeholders from "Unknown" in Read Later, gone after a
-  later reload). Mechanism: some/all items in a summary batch failed —
-  most likely per-item 429s from bursty 40-wide batches — and failures
-  degrade to placeholders which are deliberately not cached, so the next
-  load refetches successfully. The fix is the "per-item retry inside batch
-  responses" enhancement above (retry retryable per-item failures with
-  backoff before falling back to a placeholder). App logs record the
-  underlying error per item ("Batch item <id> failed: ...") — check
-  `logs/` next time it happens to confirm 429 vs something else.
+- ~~Transient "(Error loading message)" placeholder cards~~ **FIXED**
+  (`bugfix/batch-429-retry`, 2026-07-05). Root cause: Gmail executes a
+  batch's requests concurrently and enforces a per-user concurrency cap
+  (~10–15); 40-wide batches produced per-item `429 "Too many concurrent
+  requests for user"` errors on large folders. Fix: `BATCH_CHUNK_SIZE`
+  40 → 10, per-item 429/5xx failures re-batched with exponential backoff
+  in `_batched_fetch`, and friendlier placeholder copy ("Message not
+  loaded — refresh to try again") for the rare residual failure.
