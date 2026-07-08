@@ -9,6 +9,7 @@ A local Python web application for browsing and managing your Gmail emails. Navi
 | [Quick Start Guide](docs/QUICKSTART.md) | Get up and running in 5 minutes |
 | [Gmail API Setup](docs/GMAIL_SETUP.md) | Detailed Gmail API configuration |
 | [Architecture](ARCHITECTURE.md) | System design, diagram, and component overview |
+| [Cloud Run Deployment](docs/cloud-run-deployment.md) | Deploying to GCP (public HTTPS URL, auth gate) |
 | [Roadmap](ROADMAP.md) | Planned phases, enhancements, known issues |
 | [UI Mockups](docs/MOCKUPS.md) | Visual interface documentation |
 

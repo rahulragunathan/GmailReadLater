@@ -45,7 +45,7 @@ def test_authorization_url_includes_pkce_challenge(authenticator):
 
 def test_callback_reuses_flow_and_code_verifier(authenticator, monkeypatch):
     _url, state = authenticator.get_authorization_url(REDIRECT_URI)
-    verifier_at_authorize = authenticator._flow.code_verifier
+    verifier_at_authorize = authenticator._flows[state].code_verifier
     assert verifier_at_authorize
 
     captured = {}
@@ -67,3 +67,173 @@ def test_callback_reuses_flow_and_code_verifier(authenticator, monkeypatch):
 def test_callback_without_prior_authorize_raises_clear_error(authenticator):
     with pytest.raises(AuthenticationError, match="/authorize"):
         authenticator.handle_oauth_callback(f"{REDIRECT_URI}?code=abc", REDIRECT_URI)
+
+
+class TestTokenStoreIntegration:
+    class InMemoryStore:
+        def __init__(self, raw=None):
+            self.raw = raw
+
+        def load(self):
+            return self.raw
+
+        def save(self, data):
+            self.raw = data
+
+    def _token_json(self):
+        return json.dumps(
+            {
+                "token": "tok",
+                "refresh_token": "ref",
+                "client_id": "cid",
+                "client_secret": "sec",
+                "scopes": ["https://www.googleapis.com/auth/gmail.modify"],
+            }
+        )
+
+    def test_credentials_loaded_from_store(self, tmp_path):
+        creds_file = tmp_path / "credentials.json"
+        creds_file.write_text(json.dumps(CLIENT_CONFIG))
+        auth = GmailAuthenticator(
+            credentials_file=str(creds_file),
+            token_store=self.InMemoryStore(self._token_json()),
+        )
+        creds = auth._load_credentials()
+        assert creds is not None
+        assert creds.refresh_token == "ref"
+
+    def test_credentials_saved_to_store(self, tmp_path, authenticator):
+        store = self.InMemoryStore()
+        authenticator.token_store = store
+        from google.oauth2.credentials import Credentials
+
+        authenticator.creds = Credentials.from_authorized_user_info(
+            json.loads(self._token_json()),
+            ["https://www.googleapis.com/auth/gmail.modify"],
+        )
+        authenticator._save_credentials()
+        assert json.loads(store.raw)["refresh_token"] == "ref"
+
+
+class TestThreadSafeTransport:
+    def test_each_request_gets_its_own_http(self, authenticator, monkeypatch):
+        """httplib2.Http is not thread-safe; under gunicorn threads every
+        request must ride its own transport, not the shared service one."""
+        from google.oauth2.credentials import Credentials
+
+        creds = Credentials(token="dummy-token")
+        monkeypatch.setattr(GmailAuthenticator, "_load_credentials", lambda self: creds)
+        service = authenticator.authenticate()
+
+        req1 = service.users().labels().list(userId="me")
+        req2 = service.users().labels().list(userId="me")
+        assert req1.http is not req2.http
+
+
+class TestCallbackAccountRestriction:
+    """With allowed_email set, the callback must verify WHOSE account was
+    just authorized before saving the token — otherwise any visitor could
+    overwrite the owner's stored token with their own."""
+
+    def _prepare(self, authenticator, monkeypatch, account_email):
+        _url, state = authenticator.get_authorization_url(REDIRECT_URI)
+        monkeypatch.setattr(Flow, "fetch_token", lambda self, **kw: None)
+        monkeypatch.setattr(Flow, "credentials", property(lambda self: object()))
+        monkeypatch.setattr(
+            GmailAuthenticator, "_account_email_for", lambda self, creds: account_email
+        )
+        saved = []
+        monkeypatch.setattr(
+            GmailAuthenticator, "_save_credentials", lambda self: saved.append(True)
+        )
+        return state, saved
+
+    def test_matching_account_saves_and_returns_email(self, authenticator, monkeypatch):
+        state, saved = self._prepare(authenticator, monkeypatch, "owner@example.com")
+        email = authenticator.handle_oauth_callback(
+            f"{REDIRECT_URI}?code=abc&state={state}",
+            REDIRECT_URI,
+            allowed_email="owner@example.com",
+        )
+        assert email == "owner@example.com"
+        assert saved  # token persisted
+
+    def test_wrong_account_rejected_and_not_saved(self, authenticator, monkeypatch):
+        state, saved = self._prepare(authenticator, monkeypatch, "intruder@example.com")
+        with pytest.raises(AuthenticationError, match="not authorized"):
+            authenticator.handle_oauth_callback(
+                f"{REDIRECT_URI}?code=abc&state={state}",
+                REDIRECT_URI,
+                allowed_email="owner@example.com",
+            )
+        assert not saved  # intruder's token must NOT be persisted
+
+
+class TestConcurrentFlows:
+    """Anonymous traffic hitting /authorize must not clobber the owner's
+    in-flight sign-in: pending flows are keyed by OAuth state."""
+
+    def test_two_pending_flows_both_completable(self, authenticator, monkeypatch):
+        _url1, state1 = authenticator.get_authorization_url(REDIRECT_URI)
+        _url2, state2 = authenticator.get_authorization_url(REDIRECT_URI)
+        verifier1 = authenticator._flows[state1].code_verifier
+
+        captured = {}
+
+        def fake_fetch_token(self, **kwargs):
+            captured["verifier"] = self.code_verifier
+
+        monkeypatch.setattr(Flow, "fetch_token", fake_fetch_token)
+        monkeypatch.setattr(Flow, "credentials", property(lambda self: object()))
+        monkeypatch.setattr(GmailAuthenticator, "_save_credentials", lambda self: None)
+
+        # Completing the FIRST flow must still work after the second started
+        authenticator.handle_oauth_callback(
+            f"{REDIRECT_URI}?code=abc&state={state1}", REDIRECT_URI
+        )
+        assert captured["verifier"] == verifier1
+
+    def test_pending_flows_are_capped(self, authenticator):
+        for _ in range(25):
+            authenticator.get_authorization_url(REDIRECT_URI)
+        assert len(authenticator._flows) <= 10
+
+
+class TestCallbackEmailNormalization:
+    def test_email_match_is_case_insensitive(self, authenticator, monkeypatch):
+        _url, state = authenticator.get_authorization_url(REDIRECT_URI)
+        monkeypatch.setattr(Flow, "fetch_token", lambda self, **kw: None)
+        monkeypatch.setattr(Flow, "credentials", property(lambda self: object()))
+        monkeypatch.setattr(
+            GmailAuthenticator,
+            "_account_email_for",
+            lambda self, creds: "Owner@Example.com",
+        )
+        monkeypatch.setattr(GmailAuthenticator, "_save_credentials", lambda self: None)
+        email = authenticator.handle_oauth_callback(
+            f"{REDIRECT_URI}?code=abc&state={state}",
+            REDIRECT_URI,
+            allowed_email="owner@example.com",
+        )
+        assert email == "Owner@Example.com"
+
+
+class TestTransportTimeout:
+    def test_request_timeout_wired_into_http_transport(self, tmp_path, monkeypatch):
+        from google.oauth2.credentials import Credentials
+
+        creds_file = tmp_path / "credentials.json"
+        creds_file.write_text(json.dumps(CLIENT_CONFIG))
+        auth = GmailAuthenticator(
+            credentials_file=str(creds_file),
+            token_file=str(tmp_path / "token.json"),
+            request_timeout=42,
+        )
+        monkeypatch.setattr(
+            GmailAuthenticator,
+            "_load_credentials",
+            lambda self: Credentials(token="dummy"),
+        )
+        service = auth.authenticate()
+        request = service.users().labels().list(userId="me")
+        assert request.http.http.timeout == 42

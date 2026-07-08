@@ -5,3 +5,5 @@ flask>=3.0.0,<4.0.0
 flask-wtf>=1.2.0,<2.0.0
 python-dotenv>=1.0.0,<2.0.0
 bleach>=6.0.0,<7.0.0
+gunicorn>=22.0.0,<24.0.0
+google-cloud-storage>=2.16.0,<4.0.0

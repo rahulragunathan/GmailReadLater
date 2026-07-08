@@ -5,13 +5,13 @@
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
-        <mxCell id="2" value="Gmail Read Later App — Architecture (Phase 1: batched Gmail access)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=light-dark(#1f3864,#2d4f86);strokeColor=light-dark(#1f3864,#2d4f86);strokeWidth=1;fontColor=#ffffff;fontSize=17;fontStyle=1;arcSize=10;verticalAlign=middle;align=center;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
+        <mxCell id="2" value="Gmail Read Later App — Architecture (Phase 2: Cloud Run deployment)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=light-dark(#1f3864,#2d4f86);strokeColor=light-dark(#1f3864,#2d4f86);strokeWidth=1;fontColor=#ffffff;fontSize=17;fontStyle=1;arcSize=10;verticalAlign=middle;align=center;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
           <mxGeometry x="40" y="20" width="1160" height="46" as="geometry"/>
         </mxCell>
         <mxCell id="3" value="Client" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#34a853;strokeWidth=2;dashed=1;verticalAlign=top;align=left;fontColor=#34a853;fontSize=14;fontStyle=1;spacingTop=8;spacingLeft=12;" vertex="1" parent="1">
           <mxGeometry x="40" y="80" width="220" height="200" as="geometry"/>
         </mxCell>
-        <mxCell id="4" value="Flask App — localhost:5000" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;dashed=1;verticalAlign=top;align=left;fontColor=light-dark(#5b3fbf,#b59dff);fontSize=14;fontStyle=1;spacingTop=8;spacingLeft=12;" vertex="1" parent="1">
+        <mxCell id="4" value="Flask App — gunicorn on Cloud Run / localhost dev" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;dashed=1;verticalAlign=top;align=left;fontColor=light-dark(#5b3fbf,#b59dff);fontSize=14;fontStyle=1;spacingTop=8;spacingLeft=12;" vertex="1" parent="1">
           <mxGeometry x="320" y="80" width="480" height="460" as="geometry"/>
         </mxCell>
         <mxCell id="5" value="Google" style="rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=light-dark(#0078d4,#4da3ff);strokeWidth=2;dashed=1;verticalAlign=top;align=left;fontColor=light-dark(#0078d4,#4da3ff);fontSize=14;fontStyle=1;spacingTop=8;spacingLeft=12;" vertex="1" parent="1">
@@ -38,16 +38,19 @@
         <mxCell id="12" value="&lt;b&gt;Google OAuth 2.0&lt;/b&gt;&lt;br&gt;&lt;span style='font-weight:normal;font-size:11px'&gt;consent + token endpoints&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0078d4;strokeColor=#0078d4;strokeWidth=1;fontColor=#ffffff;fontSize=12;fontStyle=0;arcSize=10;verticalAlign=middle;align=center;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
           <mxGeometry x="920" y="440" width="240" height="80" as="geometry"/>
         </mxCell>
-        <mxCell id="13" value="&lt;span style='font-weight:normal;font-size:11px'&gt;Phase 2 — containerize + deploy to Cloud Run (public HTTPS URL, auth gate, token in GCS). Phase 3 — Firestore-backed sync worker + FastAPI port. See ROADMAP.md.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0e0e0;strokeColor=#9e9e9e;strokeWidth=1;dashed=1;fontColor=#555555;fontSize=12;fontStyle=0;arcSize=10;verticalAlign=middle;align=center;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
+        <mxCell id="13" value="&lt;b&gt;GCS + Secret Manager&lt;/b&gt;&lt;br&gt;&lt;span style='font-weight:normal;font-size:11px'&gt;token.json in bucket (read/write); client JSON mounted read-only (deployed only)&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=light-dark(#bf8f00,#ffd966);strokeColor=light-dark(#bf8f00,#ffd966);strokeWidth=1;fontColor=light-dark(#ffffff,#3d2e00);fontSize=12;fontStyle=0;arcSize=10;verticalAlign=middle;align=center;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
+          <mxGeometry x="920" y="290" width="240" height="90" as="geometry"/>
+        </mxCell>
+        <mxCell id="14" value="&lt;span style='font-weight:normal;font-size:11px'&gt;Phase 3 — Firestore-backed sync worker (Cloud Scheduler + Gmail history API), sanitized bodies prefetched, FastAPI port. See ROADMAP.md.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0e0e0;strokeColor=#9e9e9e;strokeWidth=1;dashed=1;fontColor=#555555;fontSize=12;fontStyle=0;arcSize=10;verticalAlign=middle;align=center;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
           <mxGeometry x="40" y="580" width="1160" height="56" as="geometry"/>
         </mxCell>
-        <mxCell id="14" value="Browse /&lt;div&gt;bulk actions&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeColor=#34a853;strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#34a853;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="6" target="7">
+        <mxCell id="15" value="Browse /&lt;div&gt;bulk actions&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeColor=#34a853;strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#34a853;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="6" target="7">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="15" value="Fetch /&lt;div&gt;modify&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeColor=#d04a02;strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#d04a02;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="7" target="8">
+        <mxCell id="16" value="Fetch /&lt;div&gt;modify&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeColor=#d04a02;strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#d04a02;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="7" target="8">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="16" value="&lt;font color=&quot;light-dark(#000000,#b59dff)&quot;&gt;Batched reads (≤10 per call)&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.222;exitY=0;exitDx=0;exitDy=0;entryX=0.333;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;jumpStyle=gap;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="11">
+        <mxCell id="17" value="&lt;font color=&quot;light-dark(#000000,#b59dff)&quot;&gt;Batched reads (≤10 per call)&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.222;exitY=0;exitDx=0;exitDy=0;entryX=0.333;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;jumpStyle=gap;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="11">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="450" y="265"/>
@@ -56,7 +59,7 @@
             <mxPoint x="-100" y="0" as="offset"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="17" value="&lt;font color=&quot;light-dark(#000000,#b59dff)&quot;&gt;batchModify / batched trash&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.667;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="11">
+        <mxCell id="18" value="&lt;font color=&quot;light-dark(#000000,#b59dff)&quot;&gt;batchModify / batched trash&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.667;exitY=0;exitDx=0;exitDy=0;entryX=0.75;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="11">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="530" y="275"/>
@@ -65,10 +68,10 @@
             <mxPoint x="100" y="0" as="offset"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="18" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;startArrow=classic;startFill=1;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="9">
+        <mxCell id="19" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeColor=light-dark(#5b3fbf,#b59dff);strokeWidth=2;startArrow=classic;startFill=1;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#5b3fbf,#b59dff);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="8" target="9">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="19" value="Init Gmail&lt;div&gt;service&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.778;exitDx=0;exitDy=0;entryX=1;entryY=0.5625;entryDx=0;entryDy=0;strokeColor=#d04a02;strokeWidth=2;jumpStyle=gap;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#d04a02;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="7" target="10">
+        <mxCell id="20" value="Init Gmail&lt;div&gt;service&lt;/div&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.778;exitDx=0;exitDy=0;entryX=1;entryY=0.5625;entryDx=0;entryDy=0;strokeColor=#d04a02;strokeWidth=2;jumpStyle=gap;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=#d04a02;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="7" target="10">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="790" y="210"/>
@@ -77,10 +80,18 @@
             <mxPoint x="-100" y="-137" as="offset"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="20" value="&lt;font color=&quot;light-dark(#000000,#ffd966)&quot;&gt;Exchange / refresh tokens&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.375;exitDx=0;exitDy=0;entryX=0;entryY=0.375;entryDx=0;entryDy=0;strokeColor=light-dark(#bf8f00,#ffd966);strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#bf8f00,#ffd966);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="10" target="12">
+        <mxCell id="21" value="&lt;font color=&quot;light-dark(#000000,#ffd966)&quot;&gt;Exchange / refresh tokens&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=1;exitY=0.375;exitDx=0;exitDy=0;entryX=0;entryY=0.375;entryDx=0;entryDy=0;strokeColor=light-dark(#bf8f00,#ffd966);strokeWidth=2;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#bf8f00,#ffd966);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="10" target="12">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="21" value="&lt;span style='font-weight:normal;font-size:10px'&gt;Legend: grey/dashed = planned future state&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;strokeWidth=1;fontColor=light-dark(#666666,#aaaaaa);fontSize=12;fontStyle=0;arcSize=10;verticalAlign=middle;align=left;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
+        <mxCell id="22" value="&lt;font color=&quot;light-dark(#000000,#ffd966)&quot;&gt;Load / save token&lt;/font&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=0;jettySize=auto;html=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;strokeColor=light-dark(#bf8f00,#ffd966);strokeWidth=2;jumpStyle=gap;startArrow=classic;startFill=1;endArrow=classic;endFill=1;startSize=2;endSize=2;fontSize=10;fontColor=light-dark(#bf8f00,#ffd966);labelBackgroundColor=#ffffff;" edge="1" parent="1" source="10" target="13">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="500" y="420"/>
+              <mxPoint x="1040" y="420"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="23" value="&lt;span style='font-weight:normal;font-size:10px'&gt;Legend: grey/dashed = planned future state&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=none;strokeColor=none;strokeWidth=1;fontColor=light-dark(#666666,#aaaaaa);fontSize=12;fontStyle=0;arcSize=10;verticalAlign=middle;align=left;spacingTop=0;spacingLeft=0;" vertex="1" parent="1">
           <mxGeometry x="40" y="650" width="340" height="22" as="geometry"/>
         </mxCell>
       </root>

@@ -1,0 +1,23 @@
+# Secrets — never bake into the image (mounted/env at runtime)
+credentials.json
+token.json
+.env
+
+# Development
+.venv/
+venv/
+tests/
+pytest.ini
+requirements-dev.txt
+logs/
+docs/
+.git/
+.gitignore
+.claude/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Docs kept out of the image
+*.md

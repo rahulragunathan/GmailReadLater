@@ -16,10 +16,12 @@ getting lost.
   on scroll via `/api/hierarchy/<label>/messages`; sender grouping and the
   sender filter key on the display name only, so one sender using several
   addresses forms a single group.
-- [ ] **Phase 2 — Cloud Run deployment**: Dockerfile + gunicorn, dynamic
-  host/port, `APP_BASE_URL`-based OAuth redirect, token storage in GCS,
-  `credentials.json` via Secret Manager, app-level auth gate restricted to
-  the owner's Google account, PWA/Add-to-Home-Screen polish.
+- [x] **Phase 2 — Cloud Run deployment** (2026-07-07): Dockerfile +
+  gunicorn, `APP_BASE_URL`-based OAuth redirect, token storage in GCS,
+  `credentials.json` via Secret Manager, app-level auth gate (session +
+  callback account verification), thread-safe per-request Gmail transport,
+  maskable PWA icons. Deployed and verified from phone + desktop; see
+  docs/cloud-run-deployment.md.
 - [ ] **Phase 3 — Server-side sync + FastAPI port**: Firestore-backed
   message metadata store, incremental sync worker (Gmail `history.list` +
   Cloud Scheduler), sanitized bodies stored/prefetched in Firestore,
@@ -50,13 +52,44 @@ getting lost.
 - **Offline reading via service worker**: deliberately rejected for now
   (iOS has no background sync and evicts storage); revisit only if
   reading on a plane becomes a real need.
-- **Thread-safe HTTP transport (required for Phase 2)**: all requests share
-  one `httplib2.Http` inside the service object, and httplib2 is not
-  thread-safe. `CacheStore` is now lock-guarded, but concurrent requests
-  (Flask `threaded=True` today, gunicorn `--threads` on Cloud Run) can
-  interleave on the shared socket and produce transport errors. Fix in
-  Phase 2 with the google-api-python-client `requestBuilder` recipe (fresh
-  `AuthorizedHttp` per request).
+- **Skip re-consent on repeat sign-ins**: the OAuth flow forces
+  `prompt=consent` on every login to guarantee a refresh token; on the
+  deployed app each new device/browser sign-in therefore shows the consent
+  + unverified-app screens. Could request consent only when no refresh
+  token exists server-side.
+- **Artifact Registry cleanup**: repeated `gcloud run deploy --source .`
+  accumulates container images (cents/month at worst). Periodically delete
+  old images, or add a cleanup policy on the auto-created repo.
+
+### Deferred from the Phase 2 security review (2026-07-07)
+
+The high-value auth findings were fixed in the phase (login-CSRF state
+check, per-state OAuth flows, typed callback error codes, service rebuild
+on re-auth, case-insensitive owner match, transport timeout, debug-secret
+interlock, non-root container). These lower-severity items were logged:
+
+- **Session lifecycle**: no logout route, no session expiry, and (since
+  `WTF_CSRF_TIME_LIMIT=None`) the session signature never ages out. A
+  leaked cookie grants mailbox-UI access until `FLASK_SECRET_KEY` is
+  rotated. Add a `/logout` (clears session) and a `PERMANENT_SESSION_LIFETIME`;
+  consider rotating the session id on login.
+- **`FLASK_SECRET_KEY` via env var**: currently generated inline into
+  `--set-env-vars`, so it lands in shell history and `gcloud run services
+  describe`. Move it to Secret Manager and mount via `--set-secrets`.
+- **Shared-credentials refresh under threads**: every per-request
+  `AuthorizedHttp` shares one `Credentials`; `google_auth_httplib2` has no
+  refresh lock, so concurrent 401-triggered refreshes can race, and a
+  refresh from this path isn't written back to the token store (fine while
+  Google doesn't rotate the refresh token; the GCS copy still has it).
+  Consider a refresh lock + write-back, or `min-instances=1` to avoid cold
+  refresh storms.
+- **`X-Forwarded-Host` trust**: `ProxyFix(x_host=1)` trusts a header Cloud
+  Run doesn't strip. Harmless while `APP_BASE_URL` is set (redirect URI
+  ignores `request.host`), but a poisoned host could taint any future
+  `url_for(_external=True)`. Drop `x_host` or pin the host.
+- **`GcsTokenStore` missing-bucket clarity**: a typo'd `TOKEN_GCS_BUCKET`
+  surfaces only as a late `save()` NotFound behind the generic error page;
+  fail fast with a named error at startup.
 - **Per-item fallback for bulk label changes**: `batchModify` is
   all-or-nothing client-side — one invalid ID (e.g. a message deleted from
   another device since the page loaded) fails the whole selection. Could

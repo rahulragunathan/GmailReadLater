@@ -61,20 +61,37 @@ Usage:
 """
 
 import os
+import threading
 from functools import wraps
 from typing import Callable, List
 from flask import Flask, render_template, jsonify, request, redirect, session, url_for
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
+from token_store import make_token_store
 from logger import AppLogger
 from config import Config
-from exceptions import GmailAppError, ValidationError, ErrorMessages
+from exceptions import (
+    GmailAppError,
+    ValidationError,
+    AuthenticationError,
+    ErrorMessages,
+)
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = Config.SECRET_KEY
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0  # Disable static file caching
 app.config["WTF_CSRF_TIME_LIMIT"] = None  # CSRF tokens don't expire (session-based)
+
+# Session cookie hardening (Secure only on https deployments)
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = Config.SECURE_COOKIES
+
+# Behind Cloud Run's proxy, trust X-Forwarded-Proto/Host so request.host
+# and url_for build correct https URLs
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # Initialize CSRF protection
 csrf = CSRFProtect(app)
@@ -84,9 +101,15 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 app.jinja_env.auto_reload = True
 app.jinja_env.cache = {}
 
-authenticator = GmailAuthenticator()
+authenticator = GmailAuthenticator(
+    credentials_file=Config.CREDENTIALS_FILE,
+    token_file=Config.TOKEN_FILE,
+    token_store=make_token_store(),
+    request_timeout=Config.GMAIL_API_TIMEOUT,
+)
 service = None
 gmail_manager = None
+_gmail_init_lock = threading.Lock()
 logger = AppLogger(os.path.splitext(os.path.basename(__file__))[0]).get_logger()
 
 
@@ -110,12 +133,50 @@ def add_header(response):
 
 def get_redirect_uri():
     """
-    Generate dynamic OAuth redirect URI based on the incoming request host.
+    Resolve the OAuth redirect URI.
 
+    Uses APP_BASE_URL when configured (Cloud Run: a stable https URL);
+    otherwise falls back to the incoming request host for local dev.
     The resulting URI must be registered in Google Cloud Console.
     """
-    host = request.host  # e.g., "localhost:5000" or "127.0.0.1:5000"
-    return f"http://{host}/oauth2callback"
+    if Config.APP_BASE_URL:
+        return f"{Config.APP_BASE_URL.rstrip('/')}/oauth2callback"
+    # Local dev fallback: honor the request scheme (http for the dev server)
+    return f"{request.scheme}://{request.host}/oauth2callback"
+
+
+# Endpoints reachable without an authenticated session: the OAuth flow
+# itself and static assets
+AUTH_EXEMPT_ENDPOINTS = {"authorize", "oauth2callback", "static"}
+
+
+@app.before_request
+def enforce_auth_gate():
+    """
+    App-level auth gate for public deployments.
+
+    When ALLOWED_USER_EMAIL is set (Cloud Run), every non-exempt request
+    must carry a session authenticated as that Google account — the OAuth
+    sign-in doubles as the app login. Unset (local dev), the gate is off.
+    """
+    if not Config.ALLOWED_USER_EMAIL:
+        return None
+    if request.endpoint in AUTH_EXEMPT_ENDPOINTS:
+        return None
+
+    user = session.get("authenticated_user")
+    if user and user.lower() == Config.ALLOWED_USER_EMAIL.lower():
+        return None
+
+    if user:
+        logger.warning(f"Rejected request from non-owner session: {user}")
+        if request.path.startswith("/api/"):
+            return api_error("Forbidden", 403)
+        return render_template("error.html", error="This app is private."), 403
+
+    if request.path.startswith("/api/"):
+        return api_error("Authentication required", 401)
+    return redirect(url_for("authorize"))
 
 
 @app.route("/authorize")
@@ -138,26 +199,51 @@ def authorize():
 @app.route("/oauth2callback")
 def oauth2callback():
     """Handle OAuth 2.0 callback from Google."""
-    # Get the stored redirect_uri from session
-    redirect_uri = session.get("oauth_redirect_uri")
-    if not redirect_uri:
-        # Fallback to current host if session data is missing
-        redirect_uri = get_redirect_uri()
-        logger.warning("oauth_redirect_uri not found in session, using current host")
+    global service, gmail_manager
+
+    # Login-CSRF defense: the state echoed by Google must match the one this
+    # browser's session recorded when it started /authorize. Without this, an
+    # attacker could feed the owner a callback URL for the attacker's own
+    # completed flow.
+    expected_state = session.get("oauth_state")
+    if not expected_state or request.args.get("state") != expected_state:
+        logger.warning("OAuth callback state mismatch or missing session state")
+        return render_template("error.html", error="Invalid sign-in state."), 403
+
+    redirect_uri = session.get("oauth_redirect_uri") or get_redirect_uri()
 
     try:
-        # Pass the full URL with authorization code to handle_oauth_callback
-        authenticator.handle_oauth_callback(request.url, redirect_uri)
-        logger.info("OAuth callback successful, redirecting to home")
-
-        # Clear OAuth session data
+        # with an auth gate configured this also verifies WHICH account was
+        # authorized before the token is saved
+        email = authenticator.handle_oauth_callback(
+            request.url, redirect_uri, allowed_email=Config.ALLOWED_USER_EMAIL
+        )
+    except AuthenticationError as e:
+        # Wrong account, or no matching pending flow
+        logger.warning(f"OAuth callback rejected: {e}")
         session.pop("oauth_state", None)
         session.pop("oauth_redirect_uri", None)
-
-        return redirect(url_for("index"))
+        return render_template("error.html", error=str(e)), 403
     except Exception as e:
+        # Don't leak internal exception text to the caller
         logger.error(f"OAuth callback failed: {e}")
-        return render_template("error.html", error=f"Authentication failed: {e}")
+        session.pop("oauth_state", None)
+        session.pop("oauth_redirect_uri", None)
+        return render_template("error.html", error="Sign-in failed."), 400
+
+    if email:
+        session["authenticated_user"] = email
+    session.pop("oauth_state", None)
+    session.pop("oauth_redirect_uri", None)
+
+    # A fresh token means the cached service holds stale credentials; drop it
+    # so the next request rebuilds it against the new token.
+    with _gmail_init_lock:
+        service = None
+        gmail_manager = None
+
+    logger.info("OAuth callback successful, redirecting to home")
+    return redirect(url_for("index"))
 
 
 class AuthorizationRequired(Exception):
@@ -177,21 +263,32 @@ def init_gmail():
         AuthorizationRequired: If OAuth authorization is needed
     """
     global service, gmail_manager
-    if service is None:
+    if service is not None:
+        return
+
+    # Serialize concurrent first-requests (gunicorn threads after a cold
+    # start) so the service is built once and gmail_manager is never
+    # observed as None while service is set.
+    with _gmail_init_lock:
+        if service is not None:
+            return
+
         # Check if authorization is needed before attempting to authenticate
         if authenticator.needs_authorization():
             logger.info("Authorization required, redirecting to OAuth flow")
             raise AuthorizationRequired()
 
         logger.info("Initializing Gmail service")
-        service = authenticator.authenticate()
-
+        new_service = authenticator.authenticate()
         gmail_manager = GmailManager(
-            service,
+            new_service,
             request_timeout=Config.GMAIL_API_TIMEOUT,
             max_retries=Config.GMAIL_MAX_RETRIES,
             cache_ttl=Config.GMAIL_CACHE_TTL,
         )
+        # Publish service LAST: init_gmail's fast-path keys off it, so
+        # gmail_manager is always set by the time service is visible.
+        service = new_service
         logger.info(
             f"Gmail service initialized successfully with "
             f"timeout: {Config.GMAIL_API_TIMEOUT}s, "
@@ -511,7 +608,7 @@ if __name__ == "__main__":
     # runs under gunicorn, so this block never executes there.
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
 
-    logger.info(f"Starting Gmail Read Later App on http://127.0.0.1:{Config.PORT}")
+    logger.info(f"Starting Gmail Read Later App on http://{Config.HOST}:{Config.PORT}")
     logger.info(f"Debug mode: {Config.FLASK_DEBUG}")
     logger.info(f"Configuration: {Config.get_summary()}")
-    app.run(host="127.0.0.1", port=Config.PORT, debug=Config.FLASK_DEBUG, threaded=True)
+    app.run(host=Config.HOST, port=Config.PORT, debug=Config.FLASK_DEBUG, threaded=True)

@@ -51,38 +51,60 @@ Example:
 
 import json
 import os
+import threading
+
+import httplib2
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
+from google_auth_httplib2 import AuthorizedHttp
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
+from googleapiclient.http import HttpRequest
 from exceptions import AuthenticationError
 from logger import AppLogger
+from token_store import LocalFileTokenStore
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 
 
 class GmailAuthenticator:
-    def __init__(self, credentials_file="credentials.json", token_file="token.json"):
+    # Cap on concurrently pending sign-in flows, so anonymous traffic to
+    # /authorize can't grow the pending-flow map without bound
+    _MAX_PENDING_FLOWS = 10
+
+    def __init__(
+        self,
+        credentials_file="credentials.json",
+        token_file="token.json",
+        token_store=None,
+        request_timeout=None,
+    ):
         self.credentials_file = credentials_file
         self.token_file = token_file
+        self.token_store = token_store or LocalFileTokenStore(token_file)
+        self.request_timeout = request_timeout
         self.creds = None
         self.service = None
-        self._flow = None  # Cached flow for OAuth callback
+        # Pending OAuth flows keyed by state, so concurrent /authorize
+        # requests (anonymous internet traffic redirected to sign-in) don't
+        # clobber the owner's in-flight PKCE code verifier. Guarded by a
+        # lock for gunicorn threads.
+        self._flows = {}
+        self._flows_lock = threading.Lock()
         self.logger = AppLogger(
             os.path.splitext(os.path.basename(__file__))[0]
         ).get_logger()
 
     def _load_credentials(self) -> Credentials | None:
-        """Load credentials from JSON file."""
-        if not os.path.exists(self.token_file):
+        """Load credentials from the token store."""
+        raw = self.token_store.load()
+        if not raw:
             return None
 
         try:
-            with open(self.token_file, "r") as token:
-                token_data = json.load(token)
-                return Credentials.from_authorized_user_info(token_data, SCOPES)
+            return Credentials.from_authorized_user_info(json.loads(raw), SCOPES)
         except (json.JSONDecodeError, ValueError) as e:
-            self.logger.warning(f"Failed to load token file: {e}")
+            self.logger.warning(f"Failed to load stored token: {e}")
             return None
 
     def _save_credentials(self):
@@ -90,7 +112,7 @@ class GmailAuthenticator:
         if not self.creds:
             return
 
-        token_data = {
+        token_data = {  # persisted via self.token_store below
             "token": self.creds.token,
             "refresh_token": self.creds.refresh_token,
             "token_uri": self.creds.token_uri,
@@ -99,8 +121,7 @@ class GmailAuthenticator:
             "scopes": list(self.creds.scopes) if self.creds.scopes else SCOPES,
         }
 
-        with open(self.token_file, "w") as token:
-            json.dump(token_data, token)
+        self.token_store.save(json.dumps(token_data))
 
     def get_authorization_url(self, redirect_uri: str) -> tuple[str, str]:
         """
@@ -120,17 +141,24 @@ class GmailAuthenticator:
                 "Please download your OAuth 2.0 credentials from Google Cloud Console."
             )
 
-        self._flow = Flow.from_client_secrets_file(
+        flow = Flow.from_client_secrets_file(
             self.credentials_file,
             scopes=SCOPES,
             redirect_uri=redirect_uri,
         )
 
-        authorization_url, state = self._flow.authorization_url(
+        authorization_url, state = flow.authorization_url(
             access_type="offline",
             include_granted_scopes="true",
             prompt="consent",  # Force consent to ensure refresh token is returned
         )
+
+        with self._flows_lock:
+            # Bound the map: drop the oldest pending flow if at capacity
+            if len(self._flows) >= self._MAX_PENDING_FLOWS:
+                oldest = next(iter(self._flows))
+                del self._flows[oldest]
+            self._flows[state] = flow
 
         self.logger.info(
             f"Generated authorization URL with redirect_uri: {redirect_uri}"
@@ -138,41 +166,76 @@ class GmailAuthenticator:
         return authorization_url, state
 
     def handle_oauth_callback(
-        self, authorization_response: str, redirect_uri: str
-    ) -> bool:
+        self,
+        authorization_response: str,
+        redirect_uri: str,
+        allowed_email: str | None = None,
+    ) -> str | None:
         """
         Handle the OAuth callback and exchange authorization code for credentials.
 
         Args:
             authorization_response: The full callback URL with authorization code
             redirect_uri: The same redirect_uri used in get_authorization_url
+            allowed_email: When set, the account that was just authorized must
+                match this address or the token is discarded — without this
+                check any visitor could overwrite the owner's stored token
+                with their own account's.
 
         Returns:
-            True if authentication succeeded
+            The authorized account's email when allowed_email was given,
+            otherwise None.
 
         Raises:
-            AuthenticationError: If no flow was started in this process.
-                The token exchange must reuse the exact Flow that generated
-                the authorization URL — it holds the PKCE code verifier, and
-                Google rejects the exchange without it ("invalid_grant:
-                Missing code verifier").
+            AuthenticationError: If the state has no matching pending flow
+                (the token exchange must reuse the exact Flow that generated
+                the authorization URL — it holds the PKCE code verifier), or
+                if the authorized account is not allowed_email.
         """
-        flow = self._flow
+        state = self._state_from_response(authorization_response)
+        with self._flows_lock:
+            flow = self._flows.pop(state, None) if state else None
         if flow is None:
             raise AuthenticationError(
-                "OAuth sign-in was not started in this server session, so the "
-                "PKCE code verifier is missing (did the server restart "
-                "mid-sign-in?). Visit /authorize to restart sign-in."
+                "OAuth sign-in could not be matched to a pending request "
+                "(the PKCE code verifier is missing — did the server restart, "
+                "or the sign-in link expire?). Visit /authorize to restart."
             )
 
         flow.redirect_uri = redirect_uri
         flow.fetch_token(authorization_response=authorization_response)
-        self.creds = flow.credentials
-        self._flow = None  # single-use: a new /authorize starts a fresh flow
+        creds = flow.credentials
 
+        email = None
+        if allowed_email:
+            email = self._account_email_for(creds)
+            if email.lower() != allowed_email.lower():
+                self.logger.warning(
+                    f"Rejected OAuth callback from non-owner account: {email}"
+                )
+                raise AuthenticationError(
+                    f"Google account {email} is not authorized to use this app."
+                )
+
+        self.creds = creds
         self.logger.info("OAuth callback successful, saving credentials")
         self._save_credentials()
-        return True
+        return email
+
+    @staticmethod
+    def _state_from_response(authorization_response: str) -> str | None:
+        """Extract the OAuth 'state' parameter from the callback URL."""
+        from urllib.parse import parse_qs, urlparse
+
+        params = parse_qs(urlparse(authorization_response).query)
+        values = params.get("state")
+        return values[0] if values else None
+
+    def _account_email_for(self, creds) -> str:
+        """Look up the email address of the account behind credentials."""
+        service = build("gmail", "v1", credentials=creds)
+        profile = service.users().getProfile(userId="me").execute()
+        return profile.get("emailAddress", "")
 
     def needs_authorization(self) -> bool:
         """
@@ -212,7 +275,7 @@ class GmailAuthenticator:
         Raises:
             ValueError: If no valid credentials are available
         """
-        self.logger.info(f"Loading existing credentials from {self.token_file}")
+        self.logger.info(f"Loading existing credentials from {self.token_store}")
         self.creds = self._load_credentials()
 
         if not self.creds or not self.creds.valid:
@@ -225,6 +288,26 @@ class GmailAuthenticator:
                     "No valid credentials available. OAuth authorization required."
                 )
 
-        self.logger.info("Building Gmail API service")
-        self.service = build("gmail", "v1", credentials=self.creds)
+        self.logger.info("Building Gmail API service (thread-safe transport)")
+        # httplib2.Http is NOT thread-safe. Concurrent requests (threaded
+        # dev server, gunicorn --threads) must not share one transport, so
+        # every HttpRequest gets a fresh AuthorizedHttp via requestBuilder.
+        # Each transport carries a socket timeout so a blackholed connection
+        # can't pin a worker thread indefinitely.
+        creds = self.creds
+        timeout = self.request_timeout
+
+        def _new_http():
+            return httplib2.Http(timeout=timeout)
+
+        def _thread_safe_request(http, *args, **kwargs):
+            return HttpRequest(AuthorizedHttp(creds, http=_new_http()), *args, **kwargs)
+
+        self.service = build(
+            "gmail",
+            "v1",
+            http=AuthorizedHttp(creds, http=_new_http()),
+            requestBuilder=_thread_safe_request,
+            static_discovery=True,
+        )
         return self.service

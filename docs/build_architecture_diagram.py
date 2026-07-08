@@ -140,12 +140,13 @@ def desc(text, size=11):
 
 # --- Title ------------------------------------------------------------------
 box(40, 20, W - 80, 46,
-    "Gmail Read Later App — Architecture (Phase 1: batched Gmail access)",
+    "Gmail Read Later App — Architecture (Phase 2: Cloud Run deployment)",
     fill="#1f3864", fill_dark="#2d4f86", fontSize=17)
 
 # --- Zones ------------------------------------------------------------------
 container(40, 80, 220, 200, "Client", stroke=COLOR_FRONTEND_GREEN)
-container(320, 80, 480, 460, "Flask App — localhost:5000",
+container(320, 80, 480, 460,
+          "Flask App — gunicorn on Cloud Run / localhost dev",
           stroke=COLOR_ORCH_PURPLE, stroke_dark=COLOR_ORCH_PURPLE_DARK)
 container(880, 80, 320, 460, "Google",
           stroke=COLOR_PRIMARY_BLUE, stroke_dark=COLOR_PRIMARY_BLUE_DARK)
@@ -189,11 +190,18 @@ oauth = box(920, 440, 240, 80,
             "<b>Google OAuth 2.0</b><br>" + desc("consent + token endpoints"),
             fill=COLOR_PRIMARY_BLUE, bold=False)
 
+storage = box(920, 290, 240, 90,
+              "<b>GCS + Secret Manager</b><br>" + desc(
+                  "token.json in bucket (read/write); client JSON mounted "
+                  "read-only (deployed only)"),
+              fill=COLOR_CONFIG_GOLD, fill_dark=COLOR_CONFIG_GOLD_DARK,
+              fontColor_dark="#3d2e00", bold=False)
+
 # --- Future state (unwired; legend carries the meaning) ----------------------
 box(40, 580, 1160, 56,
-    desc("Phase 2 — containerize + deploy to Cloud Run (public HTTPS URL, "
-         "auth gate, token in GCS). Phase 3 — Firestore-backed sync worker + "
-         "FastAPI port. See ROADMAP.md.", size=11),
+    desc("Phase 3 — Firestore-backed sync worker (Cloud Scheduler + Gmail "
+         "history API), sanitized bodies prefetched, FastAPI port. "
+         "See ROADMAP.md.", size=11),
     fill="#e0e0e0", stroke="#9e9e9e", fontColor="#555555", dashed=True,
     bold=False)
 
@@ -240,6 +248,13 @@ edge(routes, auth, color=COLOR_GATEWAY_ORANGE,
 edge(auth, oauth, color=COLOR_CONFIG_GOLD, color_dark=COLOR_CONFIG_GOLD_DARK,
      label="Exchange / refresh tokens",
      exitX=1, exitY=0.375, entryX=0, entryY=0.375)
+
+# auth <-> token/secret storage via lane y=420 (below manager, above auth)
+edge(auth, storage, color=COLOR_CONFIG_GOLD, color_dark=COLOR_CONFIG_GOLD_DARK,
+     label="Load / save token",
+     waypoints=[(500, 420), (1040, 420)],
+     exitX=0.5, exitY=0, entryX=0.5, entryY=1,
+     bidirectional=True, jump=True)
 
 # --- Legend -------------------------------------------------------------------
 box(40, 650, 340, 22, desc("Legend: grey/dashed = planned future state", 10),

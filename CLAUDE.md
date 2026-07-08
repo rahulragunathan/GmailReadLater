@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 by default. (Cloud Run deployment is planned — see ROADMAP.md once created.)
+Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) — see docs/cloud-run-deployment.md.
 
 ## Tech Stack
 
@@ -27,6 +27,8 @@ python app.py
 ├── app.py              # Flask routes and API endpoints
 ├── gmail_manager.py    # Core Gmail API operations, caching, retries
 ├── gmail_auth.py       # OAuth 2.0 authentication flow
+├── token_store.py      # Token persistence: local file (dev) or GCS (Cloud Run)
+├── Dockerfile          # Cloud Run container (gunicorn)
 ├── config.py           # Environment-based configuration
 ├── exceptions.py       # Custom exception hierarchy
 ├── logger.py           # Logging module
@@ -66,6 +68,8 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
+Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate), `CREDENTIALS_FILE` (Secret Manager mount path), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
+
 ## Code Patterns
 
 ### API Response Format
@@ -79,6 +83,8 @@ All API endpoints return:
 - **CSRF Protection**: Flask-WTF with session-based tokens (no expiration)
 - **XSS Prevention**: HTML sanitized with bleach in `gmail_manager.py`
 - **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
+- **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, and static files; the OAuth callback verifies which account was authorized *before* saving the token
+- **Thread-safe Gmail transport**: every `HttpRequest` gets a fresh `AuthorizedHttp` via `requestBuilder` (httplib2 is not thread-safe under gunicorn threads)
 
 ### Decorators Used
 - `@app.route()` - Flask routing

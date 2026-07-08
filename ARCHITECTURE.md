@@ -1,11 +1,13 @@
 # Architecture
 
 Gmail Read Later App is a single-user Flask web application for reading
-newsletters that arrive in Gmail, organized by hierarchical labels. The
-current architecture (Phase 1) runs locally and talks to the Gmail API
-directly, with aggressive batching and caching so browsing is fast. Later
-phases move it to Cloud Run (Phase 2) and put a Firestore-backed sync layer
-between the app and Gmail (Phase 3) — see [ROADMAP.md](ROADMAP.md).
+newsletters that arrive in Gmail, organized by hierarchical labels. It
+talks to the Gmail API directly with aggressive batching and caching so
+browsing is fast, runs locally for development, and deploys to **Cloud
+Run** (gunicorn container, scale-to-zero, app-level auth gate, OAuth token
+in GCS) — see [docs/cloud-run-deployment.md](docs/cloud-run-deployment.md).
+Phase 3 will add a Firestore-backed sync layer between the app and Gmail —
+see [ROADMAP.md](ROADMAP.md).
 
 ![Architecture diagram](docs/architecture.png)
 
@@ -20,7 +22,8 @@ with the drawio skill's `validate.py` / `render_png.py`).
 |-----------|------|----------------|
 | Flask routes | `app.py` | Page routes (hierarchy, message view), JSON API (single + bulk operations), CSRF protection, standardized `{"success": ...}` responses, lazy Gmail initialization |
 | Gmail manager | `gmail_manager.py` | All Gmail API access: batched reads, bulk writes, retries with exponential backoff, TTL caching, HTML sanitization (bleach) |
-| OAuth | `gmail_auth.py` | Web-based OAuth 2.0 flow with dynamic redirect URIs, `token.json` persistence, automatic token refresh |
+| OAuth | `gmail_auth.py` | Web-based OAuth 2.0 flow (PKCE), account verification on callback, automatic token refresh, thread-safe per-request Gmail transport |
+| Token storage | `token_store.py` | Local file (dev) or GCS object (Cloud Run — survives restarts and scale-to-zero) |
 | Frontend | `templates/` + `static/js/message-management.js` | Server-rendered Jinja pages; vanilla JS for selection mode, bulk actions (with in-place DOM updates), sorting, grouping |
 | Config | `config.py` | Environment-based configuration loaded from `.env` |
 
@@ -70,10 +73,25 @@ label counts. The label list itself is cached without TTL and refreshed on
 label changes. After any modification, per-message entries are invalidated
 and label counts cleared — once per bulk operation, not per message.
 
+## Deployment
+
+Locally: `python app.py` (Flask dev server, no auth gate, token on disk).
+Deployed: gunicorn (1 worker × 8 threads) in a `python:3.13-slim` container
+on Cloud Run with `min-instances=0 --max-instances=1`; TLS terminated by
+Cloud Run (`ProxyFix` honors forwarded headers); OAuth client JSON mounted
+from Secret Manager; token persisted to GCS. `ALLOWED_USER_EMAIL` enables
+the auth gate: every route requires a session signed in as the owner, and
+the OAuth callback verifies which account was authorized before saving a
+token. Full runbook: [docs/cloud-run-deployment.md](docs/cloud-run-deployment.md).
+
 ## Security
 
 - OAuth 2.0 with the `gmail.modify` scope (read + modify; cannot
   permanently delete).
+- App-level auth gate for public deployment (see Deployment above);
+  unauthenticated API calls get 401, wrong-account sessions get 403.
+- httplib2 is not thread-safe, so every Gmail `HttpRequest` is built with
+  a fresh `AuthorizedHttp` transport via `requestBuilder`.
 - Email HTML is sanitized with bleach (allow-listed tags/attributes;
   `<style>`/`<script>` stripped) before rendering.
 - CSRF tokens (Flask-WTF) required on all POST endpoints.

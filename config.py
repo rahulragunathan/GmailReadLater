@@ -35,18 +35,41 @@ class Config:
     # Flask Configuration
     FLASK_DEBUG = os.getenv("FLASK_DEBUG", "False").lower() == "true"
     _secret_key = os.getenv("FLASK_SECRET_KEY")
+    # ALLOWED_USER_EMAIL: when set, every route requires a session
+    # authenticated as this Google account (the app-level auth gate).
+    # Read early because it gates the debug secret-key fallback below.
+    ALLOWED_USER_EMAIL = os.getenv("ALLOWED_USER_EMAIL") or None
 
-    # Only allow default secret key in debug mode
+    # Secret key resolution. The hardcoded debug fallback is only safe when
+    # the app is NOT internet-facing: with the auth gate enabled, a known
+    # signing key would let anyone forge an owner session cookie.
     if _secret_key:
         SECRET_KEY = _secret_key
-    elif FLASK_DEBUG:
+    elif FLASK_DEBUG and not ALLOWED_USER_EMAIL:
         SECRET_KEY = "dev-secret-key-for-debug-only"
+    elif ALLOWED_USER_EMAIL:
+        raise ValueError(
+            "FLASK_SECRET_KEY is required when ALLOWED_USER_EMAIL is set "
+            "(the auth gate must not run on the known debug signing key)."
+        )
     else:
         raise ValueError(
             "FLASK_SECRET_KEY environment variable is required in production. "
             "Set FLASK_DEBUG=true for development or provide a secure secret key."
         )
     PORT = int(os.getenv("PORT", "5000"))
+
+    # Deployment configuration (Cloud Run)
+    # HOST: bind address for the dev server ("0.0.0.0" in containers)
+    HOST = os.getenv("HOST", "127.0.0.1")
+    # APP_BASE_URL: public https base URL; drives the OAuth redirect URI
+    APP_BASE_URL = os.getenv("APP_BASE_URL") or None
+    # SECURE_COOKIES: mark session cookies Secure (https-only deployments)
+    SECURE_COOKIES = os.getenv("SECURE_COOKIES", "False").lower() == "true"
+    # Credential/token locations (Secret Manager mount + GCS on Cloud Run)
+    CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE", "credentials.json")
+    TOKEN_FILE = os.getenv("TOKEN_FILE", "token.json")
+    TOKEN_GCS_BUCKET = os.getenv("TOKEN_GCS_BUCKET") or None
 
     # Gmail Label Configuration
     MEDIA_ARCHIVE_LABEL = os.getenv("MEDIA_ARCHIVE_LABEL", "Media Archive")
