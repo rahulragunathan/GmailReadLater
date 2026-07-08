@@ -7,8 +7,6 @@ HttpMockSequence fake raises if the code makes more API requests than the
 test provides responses for, so cache-hit assertions are structural.
 """
 
-from gmail_manager import GmailManager
-
 LABELS_RESPONSE = {
     "labels": [
         {"id": "Label_1", "name": "Media Archive", "type": "user"},

@@ -44,6 +44,7 @@ class GcsTokenStore:
         self._bucket_name = bucket_name
         self._blob_name = blob_name
         self._client = client
+        self._bucket_checked = False
 
     def _blob(self):
         if self._client is None:
@@ -52,7 +53,17 @@ class GcsTokenStore:
             from google.cloud import storage
 
             self._client = storage.Client()
-        return self._client.bucket(self._bucket_name).blob(self._blob_name)
+        bucket = self._client.bucket(self._bucket_name)
+        # Fail fast (once) on a missing/misnamed bucket, so a TOKEN_GCS_BUCKET
+        # typo surfaces as a named error rather than a late, opaque NotFound.
+        if not self._bucket_checked:
+            if not bucket.exists():
+                raise RuntimeError(
+                    f"Token bucket '{self._bucket_name}' does not exist "
+                    f"(check the TOKEN_GCS_BUCKET setting)."
+                )
+            self._bucket_checked = True
+        return bucket.blob(self._blob_name)
 
     def load(self) -> str | None:
         """Return the stored token JSON, or None if the object is absent."""

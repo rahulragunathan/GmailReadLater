@@ -6,6 +6,8 @@ survive restarts and scale-to-zero).
 
 import json
 
+import pytest
+
 from config import Config
 from token_store import GcsTokenStore, LocalFileTokenStore, make_token_store
 
@@ -36,19 +38,24 @@ class FakeBlob:
 
 
 class FakeBucket:
-    def __init__(self):
+    def __init__(self, exists=True):
         self.blobs = {}
+        self._exists = exists
+
+    def exists(self):
+        return self._exists
 
     def blob(self, name):
         return self.blobs.setdefault(name, FakeBlob())
 
 
 class FakeGcsClient:
-    def __init__(self):
+    def __init__(self, bucket_exists=True):
         self.buckets = {}
+        self._bucket_exists = bucket_exists
 
     def bucket(self, name):
-        return self.buckets.setdefault(name, FakeBucket())
+        return self.buckets.setdefault(name, FakeBucket(exists=self._bucket_exists))
 
 
 class TestGcsTokenStore:
@@ -63,6 +70,13 @@ class TestGcsTokenStore:
         assert json.loads(store.load()) == {"token": "abc"}
         # Stored under the expected object name
         assert "token.json" in client.buckets["bucket"].blobs
+
+    def test_missing_bucket_fails_with_named_error(self):
+        store = GcsTokenStore(
+            "typoed-bucket", client=FakeGcsClient(bucket_exists=False)
+        )
+        with pytest.raises(RuntimeError, match="typoed-bucket"):
+            store.load()
 
 
 class TestMakeTokenStore:

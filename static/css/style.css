@@ -1080,3 +1080,22 @@ main {
     padding: 16px;
     font-size: 14px;
 }
+
+/* Sign-out control in the navbar (shown only when the auth gate is on) */
+.logout-form {
+    display: inline;
+    margin-left: 24px;
+}
+.logout-btn {
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-size: inherit;
+    cursor: pointer;
+    padding: 0;
+    transition: color 0.2s;
+}
+.logout-btn:hover {
+    color: var(--primary-color);
+}

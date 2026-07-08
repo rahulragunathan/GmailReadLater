@@ -38,7 +38,9 @@ class Config:
     # ALLOWED_USER_EMAIL: when set, every route requires a session
     # authenticated as this Google account (the app-level auth gate).
     # Read early because it gates the debug secret-key fallback below.
-    ALLOWED_USER_EMAIL = os.getenv("ALLOWED_USER_EMAIL") or None
+    # Stripped: when sourced from a Secret Manager secret a stray trailing
+    # newline is easy to introduce and would silently break the gate match.
+    ALLOWED_USER_EMAIL = (os.getenv("ALLOWED_USER_EMAIL") or "").strip() or None
 
     # Secret key resolution. The hardcoded debug fallback is only safe when
     # the app is NOT internet-facing: with the auth gate enabled, a known

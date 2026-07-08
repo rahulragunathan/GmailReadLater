@@ -44,6 +44,16 @@ gcloud storage cp token.json gs://gmailreadlaterapp-token/token.json
 
 # OAuth client JSON as a secret, mounted read-only into the container
 gcloud secrets create gmail-oauth-client --data-file=credentials.json
+
+# Flask session-signing key as a secret (not an inline env var, so it
+# never lands in shell history or `gcloud run services describe`)
+python3 -c "import secrets; print(secrets.token_hex(32))" \
+    | gcloud secrets create gmail-flask-secret --data-file=-
+
+# Owner email as a secret too (privacy, not security — the email is an
+# identifier, not a credential; this just keeps it out of the plaintext
+# env-var listing). Use printf, NOT echo, to avoid a trailing newline.
+printf 'you@example.com' | gcloud secrets create gmail-allowed-email --data-file=-
 ```
 
 ### 4. Runtime service-account permissions
@@ -52,8 +62,10 @@ gcloud secrets create gmail-oauth-client --data-file=credentials.json
 PROJECT_NUMBER=$(gcloud projects describe gmailreadlaterapp --format='value(projectNumber)')
 SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
 
-gcloud secrets add-iam-policy-binding gmail-oauth-client \
-    --member="serviceAccount:${SA}" --role="roles/secretmanager.secretAccessor"
+for SECRET in gmail-oauth-client gmail-flask-secret gmail-allowed-email; do
+  gcloud secrets add-iam-policy-binding "$SECRET" \
+      --member="serviceAccount:${SA}" --role="roles/secretmanager.secretAccessor"
+done
 gcloud storage buckets add-iam-policy-binding gs://gmailreadlaterapp-token \
     --member="serviceAccount:${SA}" --role="roles/storage.objectAdmin"
 ```
@@ -73,9 +85,17 @@ gcloud run deploy gmail-read-later \
     --allow-unauthenticated \
     --min-instances=0 --max-instances=1 \
     --memory=512Mi \
-    --set-secrets=/secrets/credentials.json=gmail-oauth-client:latest \
-    --set-env-vars="ALLOWED_USER_EMAIL=rahul.ragunathan@gmail.com,SECURE_COOKIES=true,TOKEN_GCS_BUCKET=gmailreadlaterapp-token,CREDENTIALS_FILE=/secrets/credentials.json,FLASK_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+    --set-secrets="/secrets/credentials.json=gmail-oauth-client:latest,FLASK_SECRET_KEY=gmail-flask-secret:latest,ALLOWED_USER_EMAIL=gmail-allowed-email:latest" \
+    --set-env-vars="SECURE_COOKIES=true,TOKEN_GCS_BUCKET=gmailreadlaterapp-token,CREDENTIALS_FILE=/secrets/credentials.json"
 ```
+
+Set the allowed email once in the `gmail-allowed-email` secret above (step
+3); the auth gate rejects every other account.
+
+(`--set-secrets` can expose a secret either as a mounted file — the
+credentials JSON — or as an env var — `FLASK_SECRET_KEY` and
+`ALLOWED_USER_EMAIL`. Those values never appear on the command line or in
+the service's env-var listing.)
 
 Then wire up the now-known URL:
 

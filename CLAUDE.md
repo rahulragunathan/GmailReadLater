@@ -83,12 +83,16 @@ All API endpoints return:
 - **CSRF Protection**: Flask-WTF with session-based tokens (no expiration)
 - **XSS Prevention**: HTML sanitized with bleach in `gmail_manager.py`
 - **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
-- **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, and static files; the OAuth callback verifies which account was authorized *before* saving the token
-- **Thread-safe Gmail transport**: every `HttpRequest` gets a fresh `AuthorizedHttp` via `requestBuilder` (httplib2 is not thread-safe under gunicorn threads)
+- **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, `/logout`, and static files; the OAuth callback verifies which account was authorized *before* saving the token, validates OAuth `state` against the session (login-CSRF), and starts a clean session on login
+- **Session lifecycle**: cookies are HttpOnly + SameSite=Lax (+ Secure when deployed) with a 7-day `PERMANENT_SESSION_LIFETIME`; `POST /logout` clears the session
+- **Response headers**: `add_header` sets CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy` on every response
+- **Generic errors**: `@api_handler` / `@page_handler` log internal exception detail but return generic messages to the client
+- **Thread-safe Gmail transport**: every `HttpRequest` gets a fresh `AuthorizedHttp` via `requestBuilder` (httplib2 is not thread-safe under gunicorn threads); token refreshes are lock-serialized and written back to the token store via `_wrap_credentials_refresh`
 
 ### Decorators Used
 - `@app.route()` - Flask routing
-- `@api_handler` - Standardized API error handling and Gmail initialization
+- `@api_handler` - Standardized API error handling and Gmail initialization (JSON routes)
+- `@page_handler` - Gmail init + error handling for HTML page routes (redirects to `/authorize` when auth is needed, generic error page otherwise)
 - `@retry_with_backoff()` - Exponential backoff for transient failures (5xx, 429, network errors)
 
 ### Caching

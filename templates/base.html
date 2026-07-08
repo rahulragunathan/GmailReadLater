@@ -26,6 +26,12 @@
             <div class="nav-links">
                 <a href="/browse/media-archive" onclick="showLoading('Loading emails...')">Media Archive</a>
                 <a href="/browse/read-later" onclick="showLoading('Loading emails...')">Read Later</a>
+                {% if auth_gate_enabled %}
+                <form method="POST" action="/logout" class="logout-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="logout-btn">Sign out</button>
+                </form>
+                {% endif %}
             </div>
         </div>
     </nav>

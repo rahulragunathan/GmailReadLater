@@ -6,8 +6,8 @@ talks to the Gmail API directly with aggressive batching and caching so
 browsing is fast, runs locally for development, and deploys to **Cloud
 Run** (gunicorn container, scale-to-zero, app-level auth gate, OAuth token
 in GCS) — see [docs/cloud-run-deployment.md](docs/cloud-run-deployment.md).
-Phase 3 will add a Firestore-backed sync layer between the app and Gmail —
-see [ROADMAP.md](ROADMAP.md).
+A Firestore-backed sync layer was considered and deferred (Phase 1 already
+made browsing fast enough) — see [ROADMAP.md](ROADMAP.md).
 
 ![Architecture diagram](docs/architecture.png)
 
@@ -76,25 +76,34 @@ and label counts cleared — once per bulk operation, not per message.
 ## Deployment
 
 Locally: `python app.py` (Flask dev server, no auth gate, token on disk).
-Deployed: gunicorn (1 worker × 8 threads) in a `python:3.13-slim` container
-on Cloud Run with `min-instances=0 --max-instances=1`; TLS terminated by
-Cloud Run (`ProxyFix` honors forwarded headers); OAuth client JSON mounted
-from Secret Manager; token persisted to GCS. `ALLOWED_USER_EMAIL` enables
-the auth gate: every route requires a session signed in as the owner, and
-the OAuth callback verifies which account was authorized before saving a
-token. Full runbook: [docs/cloud-run-deployment.md](docs/cloud-run-deployment.md).
+Deployed: gunicorn (1 worker × 8 threads, non-root) in a `python:3.13-slim`
+container on Cloud Run with `min-instances=0 --max-instances=1`; TLS
+terminated by Cloud Run (`ProxyFix` honors `X-Forwarded-Proto`, not the
+spoofable `-Host`); OAuth client JSON and the Flask secret key mounted from
+Secret Manager; token persisted to GCS. `ALLOWED_USER_EMAIL` enables the
+auth gate: every route requires a session signed in as the owner, and the
+OAuth callback verifies which account was authorized before saving a token.
+Full runbook: [docs/cloud-run-deployment.md](docs/cloud-run-deployment.md).
 
 ## Security
 
 - OAuth 2.0 with the `gmail.modify` scope (read + modify; cannot
-  permanently delete).
+  permanently delete). PKCE flow; the callback validates `state` against
+  the session (login-CSRF) and starts a clean session on login.
 - App-level auth gate for public deployment (see Deployment above);
   unauthenticated API calls get 401, wrong-account sessions get 403.
-- httplib2 is not thread-safe, so every Gmail `HttpRequest` is built with
-  a fresh `AuthorizedHttp` transport via `requestBuilder`.
+- Session cookies are HttpOnly + SameSite=Lax (+ Secure when deployed)
+  with a 7-day lifetime; `POST /logout` clears the session.
+- Response headers: CSP, `X-Frame-Options: DENY`, `nosniff`,
+  `Referrer-Policy` on every response.
+- httplib2 is not thread-safe, so every Gmail `HttpRequest` is built with a
+  fresh `AuthorizedHttp` transport via `requestBuilder` (with a socket
+  timeout); token refreshes are lock-serialized and written back to the
+  token store.
 - Email HTML is sanitized with bleach (allow-listed tags/attributes;
   `<style>`/`<script>` stripped) before rendering.
-- CSRF tokens (Flask-WTF) required on all POST endpoints.
+- CSRF tokens (Flask-WTF) required on all POST endpoints; internal
+  exception detail is logged, never returned to the client.
 - `credentials.json` / `token.json` are git-ignored, local-only files.
 
 ## Testing

@@ -85,6 +85,9 @@ class GmailAuthenticator:
         self.request_timeout = request_timeout
         self.creds = None
         self.service = None
+        # Serializes token refreshes triggered by the per-request transports
+        # (google_auth_httplib2 has no refresh lock) and persists the result
+        self._refresh_lock = threading.Lock()
         # Pending OAuth flows keyed by state, so concurrent /authorize
         # requests (anonymous internet traffic redirected to sign-in) don't
         # clobber the owner's in-flight PKCE code verifier. Guarded by a
@@ -231,6 +234,26 @@ class GmailAuthenticator:
         values = params.get("state")
         return values[0] if values else None
 
+    def _wrap_credentials_refresh(self, creds):
+        """
+        Wrap a credentials object's refresh() so that refreshes are
+        serialized by a lock and the (possibly rotated) token is written
+        back to the store. The per-request transports share this one
+        credentials object; without the lock concurrent 401-triggered
+        refreshes could race, and without the write-back a rotated refresh
+        token would be lost on the next cold start.
+        """
+        inner_refresh = creds.refresh
+
+        def locked_persisting_refresh(request):
+            with self._refresh_lock:
+                inner_refresh(request)
+                self.creds = creds
+                self._save_credentials()
+
+        creds.refresh = locked_persisting_refresh
+        return creds
+
     def _account_email_for(self, creds) -> str:
         """Look up the email address of the account behind credentials."""
         service = build("gmail", "v1", credentials=creds)
@@ -287,6 +310,8 @@ class GmailAuthenticator:
                 raise ValueError(
                     "No valid credentials available. OAuth authorization required."
                 )
+
+        self._wrap_credentials_refresh(self.creds)
 
         self.logger.info("Building Gmail API service (thread-safe transport)")
         # httplib2.Http is NOT thread-safe. Concurrent requests (threaded

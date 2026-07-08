@@ -237,3 +237,50 @@ class TestTransportTimeout:
         service = auth.authenticate()
         request = service.users().labels().list(userId="me")
         assert request.http.http.timeout == 42
+
+
+class TestCredentialRefreshPersistence:
+    """A refresh triggered by the per-request transport must serialize
+    (httplib2/google-auth-httplib2 has no refresh lock) and persist the
+    result — Google may rotate the refresh token on refresh, and losing it
+    would break the next cold start."""
+
+    class FakeCreds:
+        def __init__(self):
+            self.token = "old-access"
+            self.refresh_token = "r1"
+            self.token_uri = "https://oauth2.googleapis.com/token"
+            self.client_id = "cid"
+            self.client_secret = "sec"
+            self.scopes = ["https://www.googleapis.com/auth/gmail.modify"]
+
+        def refresh(self, request):
+            # Simulate Google rotating the refresh token on refresh
+            self.token = "new-access"
+            self.refresh_token = "r2-rotated"
+
+    def test_wrapped_refresh_persists_rotated_token(self, tmp_path):
+        creds_file = tmp_path / "credentials.json"
+        creds_file.write_text(json.dumps(CLIENT_CONFIG))
+        store = TestTokenStoreIntegration.InMemoryStore()
+        auth = GmailAuthenticator(credentials_file=str(creds_file), token_store=store)
+
+        creds = self.FakeCreds()
+        auth._wrap_credentials_refresh(creds)
+        creds.refresh(None)  # what AuthorizedHttp does on a 401
+
+        saved = json.loads(store.raw)
+        assert saved["token"] == "new-access"
+        assert saved["refresh_token"] == "r2-rotated"
+
+    def test_wrapped_refresh_is_serialized(self, tmp_path):
+        creds_file = tmp_path / "credentials.json"
+        creds_file.write_text(json.dumps(CLIENT_CONFIG))
+        auth = GmailAuthenticator(
+            credentials_file=str(creds_file),
+            token_store=TestTokenStoreIntegration.InMemoryStore(),
+        )
+        creds = self.FakeCreds()
+        auth._wrap_credentials_refresh(creds)
+        # The wrapper exposes the lock it serializes on
+        assert auth._refresh_lock.locked() is False

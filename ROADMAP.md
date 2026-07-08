@@ -22,11 +22,19 @@ getting lost.
   callback account verification), thread-safe per-request Gmail transport,
   maskable PWA icons. Deployed and verified from phone + desktop; see
   docs/cloud-run-deployment.md.
-- [ ] **Phase 3 — Server-side sync + FastAPI port**: Firestore-backed
-  message metadata store, incremental sync worker (Gmail `history.list` +
-  Cloud Scheduler), sanitized bodies stored/prefetched in Firestore,
-  synchronous write-through for mutations, FastAPI port of the web layer
-  (dependency injection, Pydantic validation).
+- **Next up — Security & hardening** (active priority): see the
+  dedicated section below.
+- **Deferred / revisit only if needed — Firestore sync + FastAPI port**
+  (was "Phase 3"): a Firestore-backed metadata store with an incremental
+  sync worker (Gmail `history.list` + Cloud Scheduler), sanitized bodies
+  prefetched into Firestore, write-through on mutations, and a FastAPI
+  port of the web layer. **Rationale for deferring:** the sole driver was
+  making browsing instant, and Phase 1's batching + pagination already
+  made the app fast enough for daily use. This is now a want-not-need —
+  revisit only if browsing still feels slow in practice, or if
+  near-real-time sync of changes made outside the app (e.g. in the Gmail
+  mobile app) becomes a real need. The FastAPI port has no independent
+  justification for a single-user app (see the FastAPI note at the bottom).
 
 ## Enhancements (not yet scheduled)
 
@@ -60,41 +68,51 @@ getting lost.
 - **Artifact Registry cleanup**: repeated `gcloud run deploy --source .`
   accumulates container images (cents/month at worst). Periodically delete
   old images, or add a cleanup policy on the auto-created repo.
-
-### Deferred from the Phase 2 security review (2026-07-07)
-
-The high-value auth findings were fixed in the phase (login-CSRF state
-check, per-state OAuth flows, typed callback error codes, service rebuild
-on re-auth, case-insensitive owner match, transport timeout, debug-secret
-interlock, non-root container). These lower-severity items were logged:
-
-- **Session lifecycle**: no logout route, no session expiry, and (since
-  `WTF_CSRF_TIME_LIMIT=None`) the session signature never ages out. A
-  leaked cookie grants mailbox-UI access until `FLASK_SECRET_KEY` is
-  rotated. Add a `/logout` (clears session) and a `PERMANENT_SESSION_LIFETIME`;
-  consider rotating the session id on login.
-- **`FLASK_SECRET_KEY` via env var**: currently generated inline into
-  `--set-env-vars`, so it lands in shell history and `gcloud run services
-  describe`. Move it to Secret Manager and mount via `--set-secrets`.
-- **Shared-credentials refresh under threads**: every per-request
-  `AuthorizedHttp` shares one `Credentials`; `google_auth_httplib2` has no
-  refresh lock, so concurrent 401-triggered refreshes can race, and a
-  refresh from this path isn't written back to the token store (fine while
-  Google doesn't rotate the refresh token; the GCS copy still has it).
-  Consider a refresh lock + write-back, or `min-instances=1` to avoid cold
-  refresh storms.
-- **`X-Forwarded-Host` trust**: `ProxyFix(x_host=1)` trusts a header Cloud
-  Run doesn't strip. Harmless while `APP_BASE_URL` is set (redirect URI
-  ignores `request.host`), but a poisoned host could taint any future
-  `url_for(_external=True)`. Drop `x_host` or pin the host.
-- **`GcsTokenStore` missing-bucket clarity**: a typo'd `TOKEN_GCS_BUCKET`
-  surfaces only as a late `save()` NotFound behind the generic error page;
-  fail fast with a named error at startup.
 - **Per-item fallback for bulk label changes**: `batchModify` is
   all-or-nothing client-side — one invalid ID (e.g. a message deleted from
   another device since the page loaded) fails the whole selection. Could
   retry failed batchModify calls per-message (or via the batch endpoint)
   so one stale ID doesn't block the other 49.
+
+## Security & hardening — DONE (2026-07-07, `feature/security-hardening`)
+
+The Phase 2 review's high-value auth findings were fixed in-phase (login-CSRF
+state check, per-state OAuth flows, typed callback error codes, service
+rebuild on re-auth, case-insensitive owner match, transport timeout,
+debug-secret interlock, non-root container). A second audit confirmed those
+hold, and this follow-up branch cleared **every** remaining item — both the
+higher-value and the lower/latent ones — for a clean baseline:
+
+- [x] **Session lifecycle**: `POST /logout` clears the session;
+  `PERMANENT_SESSION_LIFETIME` = 7 days with `session.permanent` set on
+  login; the session is cleared on login so no pre-existing keys survive.
+- [x] **`FLASK_SECRET_KEY` via Secret Manager**: runbook now creates a
+  `gmail-flask-secret` secret and mounts it via `--set-secrets` (never on
+  the command line or in the env-var listing). *Applies on next deploy.*
+- [x] **Security response headers**: `add_header` sets CSP,
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and
+  `Referrer-Policy` on every response.
+- [x] **Generic error messages**: `@api_handler` and the new `@page_handler`
+  log internal detail and return generic messages.
+- [x] **Credentials refresh under threads**: `_wrap_credentials_refresh`
+  serializes refreshes with a lock and writes the (possibly rotated) token
+  back to the store.
+- [x] **`X-Forwarded-Host` trust dropped**: `ProxyFix` now takes only
+  `x_for` + `x_proto`.
+- [x] **`GcsTokenStore` fail-fast**: a missing/misnamed bucket raises a
+  named error naming `TOKEN_GCS_BUCKET` instead of a late opaque `NotFound`.
+
+Consolidation done on the same branch: `@page_handler` decorator (retires
+four copies of the page-route try/except envelope) and a shared
+`_load_message_page()` helper (hierarchy page + scroll fragment).
+
+Remaining hardening ideas, genuinely optional (not blocking a stable
+single-user baseline):
+- Tighten CSP `script-src` from `'unsafe-inline'` to per-request nonces
+  (requires moving the templates' inline init scripts to use a nonce).
+- Rotate the session identifier itself on login (Flask's client-side
+  sessions have no server-side id; the current `session.clear()` +
+  fresh-key approach is the practical equivalent).
 
 ## Known Issues
 
@@ -132,8 +150,8 @@ interlock, non-root container). These lower-severity items were logged:
   production (the app stays unverified; that's fine for personal use).
   Refresh tokens ARE revoked by: changing the account password (applies to
   Gmail scopes), 6+ months of no use, manual revocation, or APP
-  enrollment. Phase 3's scheduled sync will keep the token continuously
-  exercised.
+  enrollment. Regular use keeps the token exercised (the deferred sync
+  worker would do so automatically, but isn't needed for this).
 
 - Folder count badges on the hierarchy page are not updated in place after
   bulk operations (message cards are); counts refresh on next navigation
@@ -146,3 +164,30 @@ interlock, non-root container). These lower-severity items were logged:
   40 → 10, per-item 429/5xx failures re-batched with exponential backoff
   in `_batched_fetch`, and friendlier placeholder copy ("Message not
   loaded — refresh to try again") for the rare residual failure.
+
+## Note: is the FastAPI port worth it?
+
+Assessment (2026-07-07), recorded so we don't re-litigate from scratch.
+The FastAPI port was only ever bundled into the deferred sync phase; on its
+own merits, for a **single-user** app, the gains are modest:
+
+- **Async I/O** — the headline FastAPI feature, but it helps little here.
+  The app's concurrency is already handled by gunicorn threads, and the
+  Gmail client library (`google-api-python-client`) is synchronous, so an
+  async port would wrap blocking calls in threadpools anyway. No real
+  throughput win at one user.
+- **Pydantic request validation** — genuinely nicer than the hand-rolled
+  `validate_message_ids` / `validate_label`, but those are ~15 lines total
+  and already work.
+- **Dependency injection** replacing module globals (`service`,
+  `gmail_manager`, `authenticator`) — cleaner, and would retire the
+  `_gmail_init_lock` dance. Real but cosmetic maintainability gain.
+- **Auto `/docs`** — nice for a public API; this app has no external API
+  consumers, so near-zero value.
+
+Against that: a full rewrite of every route, the auth gate (Starlette
+middleware), CSRF, sessions, and Jinja rendering — real regression risk in
+code that now works and is test-covered. **Conclusion: not worth it as a
+standalone effort.** Only reconsider if the sync worker gets built (then
+the routes are being rewritten anyway) or if the app grows a real API
+surface for other clients.

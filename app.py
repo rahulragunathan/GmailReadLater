@@ -17,18 +17,24 @@ Features:
 Security:
     - CSRF protection on all POST endpoints (requires X-CSRFToken header)
     - HTML content sanitized via bleach in gmail_manager.py
-    - OAuth 2.0 with dynamic redirect URIs based on request host
+    - App-level auth gate (ALLOWED_USER_EMAIL) restricting every route to
+      the owner's Google account when deployed; OAuth login CSRF-protected
+      by session state; session expiry + logout
+    - Security response headers (CSP, X-Frame-Options, nosniff, Referrer)
+    - Generic error responses; internal exception text is logged, not shown
 
 Architecture:
-    - @api_handler decorator provides consistent error handling for all API routes
-    - Lazy Gmail service initialization on first request
+    - @api_handler / @page_handler decorators centralize Gmail init and
+      error handling for API and HTML routes respectively
+    - Lazy, lock-guarded Gmail service initialization on first request
     - AuthorizationRequired exception triggers OAuth flow redirect
     - Template caching disabled for development
 
 Routes:
     Authentication Routes:
-        GET /authorize      - Initiate OAuth 2.0 flow with dynamic redirect URI
-        GET /oauth2callback - Handle OAuth callback from Google
+        GET  /authorize      - Initiate OAuth 2.0 flow
+        GET  /oauth2callback - Handle OAuth callback from Google
+        POST /logout         - Clear the session
 
     Page Routes:
         GET /                           - Home page with browse options
@@ -62,6 +68,7 @@ Usage:
 
 import os
 import threading
+from datetime import timedelta
 from functools import wraps
 from typing import Callable, List
 from flask import Flask, render_template, jsonify, request, redirect, session, url_for
@@ -88,10 +95,13 @@ app.config["WTF_CSRF_TIME_LIMIT"] = None  # CSRF tokens don't expire (session-ba
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = Config.SECURE_COOKIES
+# Sessions expire, so a leaked cookie doesn't grant access indefinitely
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(days=7)
 
-# Behind Cloud Run's proxy, trust X-Forwarded-Proto/Host so request.host
-# and url_for build correct https URLs
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+# Behind Cloud Run's proxy, trust X-Forwarded-Proto for https detection.
+# NOT x_host: Cloud Run does not strip a client-supplied X-Forwarded-Host,
+# so trusting it would let a caller spoof request.host.
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 # Initialize CSRF protection
 csrf = CSRFProtect(app)
@@ -113,6 +123,13 @@ _gmail_init_lock = threading.Lock()
 logger = AppLogger(os.path.splitext(os.path.basename(__file__))[0]).get_logger()
 
 
+@app.context_processor
+def inject_globals():
+    """Expose whether the auth gate is active, so templates can show the
+    sign-out control only when there's a session to sign out of."""
+    return {"auth_gate_enabled": bool(Config.ALLOWED_USER_EMAIL)}
+
+
 @app.after_request
 def add_header(response):
     """
@@ -128,6 +145,23 @@ def add_header(response):
         )
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "-1"
+
+    # Security response headers (defense-in-depth). CSP allows inline
+    # script/style because the templates use them, and permits https/data
+    # images so sanitized email bodies still render; frame-ancestors blocks
+    # clickjacking. Tightening script-src to nonces is a future item.
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "img-src 'self' https: data:; "
+        "style-src 'self' 'unsafe-inline'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "base-uri 'self'; "
+        "object-src 'none'; "
+        "frame-ancestors 'none'"
+    )
     return response
 
 
@@ -146,8 +180,8 @@ def get_redirect_uri():
 
 
 # Endpoints reachable without an authenticated session: the OAuth flow
-# itself and static assets
-AUTH_EXEMPT_ENDPOINTS = {"authorize", "oauth2callback", "static"}
+# itself, logout, and static assets
+AUTH_EXEMPT_ENDPOINTS = {"authorize", "oauth2callback", "logout", "static"}
 
 
 @app.before_request
@@ -231,10 +265,12 @@ def oauth2callback():
         session.pop("oauth_redirect_uri", None)
         return render_template("error.html", error="Sign-in failed."), 400
 
+    # Start a clean session on login: drop any pre-existing (possibly
+    # attacker-seeded) keys before recording the authenticated user.
+    session.clear()
     if email:
         session["authenticated_user"] = email
-    session.pop("oauth_state", None)
-    session.pop("oauth_redirect_uri", None)
+        session.permanent = True
 
     # A fresh token means the cached service holds stale credentials; drop it
     # so the next request rebuilds it against the new token.
@@ -243,6 +279,13 @@ def oauth2callback():
         gmail_manager = None
 
     logger.info("OAuth callback successful, redirecting to home")
+    return redirect(url_for("index"))
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    """Clear the session and return to sign-in."""
+    session.clear()
     return redirect(url_for("index"))
 
 
@@ -297,109 +340,120 @@ def init_gmail():
         )
 
 
+def page_handler(func: Callable) -> Callable:
+    """
+    Decorator for HTML page routes: initialize Gmail, then render.
+
+    Redirects to /authorize when authorization is needed; on any other
+    failure logs the detail and returns a generic error page (500) so
+    internal exception text never reaches the browser.
+    """
+
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            init_gmail()
+            return func(*args, **kwargs)
+        except AuthorizationRequired:
+            return redirect(url_for("authorize"))
+        except Exception as e:
+            logger.error(f"Error in {func.__name__}: {e}")
+            return render_template("error.html", error="Something went wrong."), 500
+
+    return wrapper
+
+
+def _load_message_page(label_path: str, offset: int = 0) -> dict:
+    """
+    Fetch one pagination chunk of message summaries for a label.
+
+    Returns a dict with the chunk's `summaries`, the label's `total_count`,
+    the `next_offset`, and whether there is `more` beyond this chunk. Shared
+    by the hierarchy page (offset 0) and the scroll fragment endpoint.
+    """
+    messages = gmail_manager.get_label_messages(label_path, recursive=False)
+    chunk = messages[offset : offset + Config.MESSAGES_PER_PAGE]
+    summaries = gmail_manager.get_message_summaries(chunk) if chunk else []
+    next_offset = offset + len(chunk)
+    return {
+        "summaries": summaries,
+        "total_count": len(messages),
+        "next_offset": next_offset,
+        "more": next_offset < len(messages),
+    }
+
+
 @app.route("/")
+@page_handler
 def index():
     """Home page with browse options"""
-    try:
-        init_gmail()
-        logger.debug("Rendering home page")
-        return render_template("index.html")
-    except AuthorizationRequired:
-        return redirect(url_for("authorize"))
-    except Exception as e:
-        logger.error(f"Error rendering home page: {e}")
-        return render_template("error.html", error=str(e))
+    logger.debug("Rendering home page")
+    return render_template("index.html")
 
 
 @app.route("/browse/<browse_type>")
+@page_handler
 def browse(browse_type):
     """Browse Media Archive or Read Later"""
-    try:
-        init_gmail()
-        logger.info(f"Browsing {browse_type}")
-        if browse_type == "media-archive":
-            return hierarchy(Config.MEDIA_ARCHIVE_LABEL)
-        elif browse_type == "read-later":
-            # Use the same hierarchy view for Read Later (it handles empty folder lists)
-            return hierarchy(Config.READ_LATER_LABEL)
-        else:
-            logger.warning(f"Invalid browse type requested: {browse_type}")
-            return render_template("error.html", error="Invalid browse type")
-    except AuthorizationRequired:
-        return redirect(url_for("authorize"))
-    except Exception as e:
-        logger.error(f"Error browsing {browse_type}: {e}")
-        return render_template("error.html", error=str(e))
+    logger.info(f"Browsing {browse_type}")
+    if browse_type == "media-archive":
+        return hierarchy(Config.MEDIA_ARCHIVE_LABEL)
+    elif browse_type == "read-later":
+        # Use the same hierarchy view for Read Later (handles empty folders)
+        return hierarchy(Config.READ_LATER_LABEL)
+    logger.warning(f"Invalid browse type requested: {browse_type}")
+    return render_template("error.html", error="Invalid browse type"), 404
 
 
 @app.route("/hierarchy/<path:label_path>")
+@page_handler
 def hierarchy(label_path):
     """Hierarchical navigation through label structure"""
-    try:
-        init_gmail()
-        logger.info(f"Navigating hierarchy: {label_path}")
+    logger.info(f"Navigating hierarchy: {label_path}")
 
-        # Get immediate children and emails at this level
-        children = gmail_manager.get_immediate_children(label_path)
-        messages = gmail_manager.get_label_messages(label_path, recursive=False)
+    children = gmail_manager.get_immediate_children(label_path)
+    page = _load_message_page(label_path, offset=0)
+    summaries = page["summaries"]
 
-        # Render only the first page; further chunks load on scroll via
-        # /api/hierarchy/<label>/messages
-        page = messages[: Config.MESSAGES_PER_PAGE]
-        summaries = gmail_manager.get_message_summaries(page) if page else []
-        total_count = len(messages)
-        has_more = total_count > len(page)
+    unread_count = sum(1 for s in summaries if s.get("is_unread"))
+    if page["more"]:
+        # Loaded subset can't see all unread; use exact label counts
+        counts = gmail_manager.get_label_counts(label_path)
+        if counts:
+            unread_count = counts.get("messagesUnread", unread_count)
 
-        unread_count = sum(1 for s in summaries if s.get("is_unread"))
-        if has_more:
-            # Loaded subset can't see all unread; use exact label counts
-            counts = gmail_manager.get_label_counts(label_path)
-            if counts:
-                unread_count = counts.get("messagesUnread", unread_count)
+    logger.debug(
+        f"Found {len(children)} children and {len(summaries)}/"
+        f"{page['total_count']} messages at {label_path}"
+    )
 
-        logger.debug(
-            f"Found {len(children)} children and {len(summaries)}/{total_count} "
-            f"messages at {label_path}"
-        )
+    # Build breadcrumbs
+    parts = label_path.split("/")
+    breadcrumbs = []
+    for i in range(len(parts)):
+        path = "/".join(parts[: i + 1])
+        breadcrumbs.append({"name": parts[i], "path": path})
 
-        # Build breadcrumbs
-        parts = label_path.split("/")
-        breadcrumbs = []
-        for i in range(len(parts)):
-            path = "/".join(parts[: i + 1])
-            breadcrumbs.append({"name": parts[i], "path": path})
-
-        return render_template(
-            "hierarchy.html",
-            current_label=label_path,
-            children=children,
-            messages=summaries,
-            total_count=total_count,
-            unread_count=unread_count,
-            has_more=has_more,
-            next_offset=len(page),
-            breadcrumbs=breadcrumbs,
-            read_later_label=Config.READ_LATER_LABEL,
-        )
-    except AuthorizationRequired:
-        return redirect(url_for("authorize"))
-    except Exception as e:
-        logger.error(f"Error navigating hierarchy {label_path}: {e}")
-        return render_template("error.html", error=str(e))
+    return render_template(
+        "hierarchy.html",
+        current_label=label_path,
+        children=children,
+        messages=summaries,
+        total_count=page["total_count"],
+        unread_count=unread_count,
+        has_more=page["more"],
+        next_offset=page["next_offset"],
+        breadcrumbs=breadcrumbs,
+        read_later_label=Config.READ_LATER_LABEL,
+    )
 
 
 @app.route("/message/<message_id>")
+@page_handler
 def view_message(message_id):
-    try:
-        init_gmail()
-        logger.info(f"Viewing message: {message_id}")
-        message = gmail_manager.get_message_details(message_id)
-        return render_template("message.html", message=message)
-    except AuthorizationRequired:
-        return redirect(url_for("authorize"))
-    except Exception as e:
-        logger.error(f"Error viewing message {message_id}: {e}")
-        return render_template("error.html", error=str(e))
+    logger.info(f"Viewing message: {message_id}")
+    message = gmail_manager.get_message_details(message_id)
+    return render_template("message.html", message=message)
 
 
 # API helper functions
@@ -454,8 +508,10 @@ def api_handler(func: Callable) -> Callable:
             logger.error(f"API error in {func.__name__}: {e.message}")
             return api_error(e.message, e.status_code)
         except Exception as e:
+            # Log the detail; return a generic message so internal exception
+            # text (paths, library internals) never reaches the client.
             logger.error(f"Unexpected error in {func.__name__}: {e}")
-            return api_error(str(e))
+            return api_error("An unexpected error occurred.")
 
     return wrapper
 
@@ -537,17 +593,13 @@ def add_read_later(message_id):
 def hierarchy_messages(label_path):
     """Fragment endpoint: rendered message cards for one pagination chunk."""
     offset = max(0, request.args.get("offset", type=int, default=0))
-    page_size = Config.MESSAGES_PER_PAGE
-
-    messages = gmail_manager.get_label_messages(label_path, recursive=False)
-    chunk = messages[offset : offset + page_size]
-    summaries = gmail_manager.get_message_summaries(chunk) if chunk else []
+    page = _load_message_page(label_path, offset=offset)
 
     return api_success(
         {
-            "html": render_template("_message_cards.html", messages=summaries),
-            "next_offset": offset + len(chunk),
-            "has_more": offset + len(chunk) < len(messages),
+            "html": render_template("_message_cards.html", messages=page["summaries"]),
+            "next_offset": page["next_offset"],
+            "has_more": page["more"],
         }
     )
 

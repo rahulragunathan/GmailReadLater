@@ -77,7 +77,7 @@ class TestAuthGate:
     authenticated as that account; without it (local dev) behavior is
     unchanged."""
 
-    OWNER = "rahul.ragunathan@gmail.com"
+    OWNER = "owner@example.com"
 
     @pytest.fixture
     def gated(self, app_module, monkeypatch):
@@ -209,10 +209,10 @@ class TestGateEmailCaseInsensitivity:
         self, app_module, fake_manager, client, monkeypatch
     ):
         monkeypatch.setattr(
-            app_module.Config, "ALLOWED_USER_EMAIL", "RAHUL.Ragunathan@Gmail.com"
+            app_module.Config, "ALLOWED_USER_EMAIL", "Owner@Example.com"
         )
         with client.session_transaction() as session:
-            session["authenticated_user"] = "rahul.ragunathan@gmail.com"
+            session["authenticated_user"] = "owner@example.com"
         assert client.get("/").status_code == 200
 
 
@@ -232,3 +232,28 @@ class TestDebugKeyInterlock:
         )
         assert result.returncode != 0
         assert b"FLASK_SECRET_KEY" in result.stderr
+
+
+class TestAllowedEmailParsing:
+    def test_surrounding_whitespace_and_newline_are_stripped(self):
+        """A trailing newline is easy to introduce when the email is sourced
+        from a Secret Manager secret; without stripping it would silently
+        lock the owner out (the gate compare would never match)."""
+        env = {
+            **os.environ,
+            "FLASK_SECRET_KEY": "x",
+            "ALLOWED_USER_EMAIL": "  owner@example.com\n",
+        }
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import config; print(repr(config.Config.ALLOWED_USER_EMAIL))",
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "'owner@example.com'"
