@@ -90,7 +90,7 @@
 {{ bulk_action_bar() }}
 
 <script src="{{ url_for('static', filename='js/message-management.js') }}"></script>
-<script>
+<script nonce="{{ csp_nonce }}">
 // Initialize on page load
 window.addEventListener('DOMContentLoaded', function() {
     hideLoading();

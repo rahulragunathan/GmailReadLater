@@ -22,10 +22,10 @@
 <body>
     <nav class="navbar">
         <div class="container">
-            <a href="/" class="logo" onclick="showLoading('Loading...')">Gmail Read Later</a>
+            <a href="/" class="logo" data-loading="Loading...">Gmail Read Later</a>
             <div class="nav-links">
-                <a href="/browse/media-archive" onclick="showLoading('Loading emails...')">Media Archive</a>
-                <a href="/browse/read-later" onclick="showLoading('Loading emails...')">Read Later</a>
+                <a href="/browse/media-archive" data-loading="Loading emails...">Media Archive</a>
+                <a href="/browse/read-later" data-loading="Loading emails...">Read Later</a>
                 {% if auth_gate_enabled %}
                 <form method="POST" action="/logout" class="logout-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -46,7 +46,7 @@
         {% block content %}{% endblock %}
     </main>
 
-    <script>
+    <script nonce="{{ csp_nonce }}">
         // Loading overlay helper functions
         function showLoading(text = 'Loading...') {
             const overlay = document.getElementById('loadingOverlay');
@@ -60,6 +60,13 @@
             const overlay = document.getElementById('loadingOverlay');
             if (overlay) overlay.classList.remove('active');
         }
+
+        // Show the loading overlay for any link opting in via data-loading
+        // (replaces inline onclick handlers, which CSP now blocks)
+        document.addEventListener('click', function(e) {
+            const el = e.target.closest('[data-loading]');
+            if (el) showLoading(el.getAttribute('data-loading'));
+        });
 
         // Reload page when restored from bfcache (back/forward navigation)
         // This ensures email counts and read status are always fresh

@@ -45,11 +45,13 @@ getting lost.
 - **Gmail push notifications**: replace Cloud Scheduler polling with Gmail
   `watch` + Pub/Sub push once Phase 3 lands, reducing out-of-band change
   staleness from ~10 minutes to seconds.
-- **Inline CSS sanitization**: bleach warns (`NoCssSanitizerWarning`) that
-  the `style` attribute is allowed without a `css_sanitizer`, so inline
-  style values are currently dropped during sanitization. Add
-  `bleach[css]` (tinycss2-backed `CSSSanitizer`) to preserve safe inline
-  styles in rendered newsletters.
+- **Inline CSS sanitization** *(bundled into the message-rendering bugfix
+  branch alongside `get_message_details` retry / Back-nav, see Known
+  Issues)*: bleach warns (`NoCssSanitizerWarning`) that the `style`
+  attribute is allowed without a `css_sanitizer`, so inline style values are
+  currently dropped during sanitization. Add `bleach[css]` (tinycss2-backed
+  `CSSSanitizer`) to preserve safe inline styles in rendered newsletters
+  (also silences the per-render warning).
 - **JavaScript test harness**: message-management.js has no automated
   tests; both regressions found in browser testing so far (missing
   navigation-context save on card click, infinite-scroll initializer never
@@ -73,6 +75,53 @@ getting lost.
   another device since the page loaded) fails the whole selection. Could
   retry failed batchModify calls per-message (or via the batch endpoint)
   so one stale ID doesn't block the other 49.
+- **Custom domain (e.g. `readlater.rahulragunathan.com`)**: map a subdomain
+  of the user's existing domain (apex `rahulragunathan.com` is on GitHub
+  Pages; a subdomain is independent — just a DNS record for `readlater`, no
+  conflict) to the Cloud Run service, for a memorable URL instead of the
+  `*.run.app` hash. Two mechanisms: (a) Cloud Run **direct domain mapping**
+  (`gcloud run domain-mappings create`) — simplest, free, auto-managed TLS,
+  but still Preview / regional / not production-recommended; (b) a **global
+  external Application Load Balancer** in front of Cloud Run — production
+  path, own TLS/CDN/Armor, but more setup and ~$18/mo for the forwarding
+  rule. For a single-user app the direct mapping is likely fine. **App
+  changes required either way**: set `APP_BASE_URL` to the new https URL and
+  register `https://readlater.rahulragunathan.com/oauth2callback` in the
+  OAuth client, then redeploy (session/OAuth are host-specific, so the
+  redirect URI must match the domain used). Nice-to-have, not a need.
+- **Login/session audit + revocation** (sensitivity: Gmail access): today
+  there is **no per-session/per-device list** — the app uses stateless
+  Flask signed-cookie sessions (nothing tracked server-side) and a single
+  OAuth token used only by the Cloud Run service, so all Gmail access
+  originates from there, not per device. *What's checkable now:* Cloud Run
+  request logs (`gcloud run services logs read gmail-read-later --region
+  us-central1`) show source IPs/timestamps of everyone hitting the app;
+  Gmail's "Last account activity" (web UI → Details, bottom) lists
+  "Authorized application" access; the Google Account connections page
+  confirms/revokes the grant. To force-log-out **all** devices today: add a
+  new version to the `gmail-flask-secret` secret and redeploy (rotates the
+  cookie-signing key, invalidating every session). *What to build:* (1) a
+  login audit log — record each successful `/oauth2callback` (timestamp,
+  IP, user-agent) and surface a "recent sign-ins" view in the app; (2)
+  selective session revocation ("sign out my other devices"), which needs a
+  server-side session store or a session-epoch checked by the gate, since
+  stateless cookies can't be individually revoked. Current `/logout` only
+  clears the calling browser's cookie.
+- **Login-notification email (decided: Option A)** — *app-side DONE
+  (`feature/csp-nonces-login-audit`), ops step remaining*: email the owner on
+  every *login* (the `/oauth2callback` success — NOT on app opens, which reuse
+  the session and never hit OAuth). Chosen approach keeps the app
+  **send-free**: the app now writes the structured `login-event` log line
+  (authenticated_user, IP via `X-Forwarded-For`/ProxyFix, user_agent) ✅; the
+  **remaining step** is a **Cloud Monitoring log-based alert** — create a
+  log-based metric matching `login-event` (or an alert policy with a log
+  query) and wire an email notification channel — so the tripwire lives
+  outside the app and can't be suppressed by a compromised session, and no
+  `messages.send` code path is added. Expected cadence: ~once per device per
+  7 days (session lifetime) plus new devices / post-logout, so genuinely
+  low-noise. (Rejected Option B — app sends the email itself via
+  `gmail.modify`'s send capability — because it would add a send code path,
+  enlarging the app's blast radius if breached.)
 
 ## Security & hardening — DONE (2026-07-07, `feature/security-hardening`)
 
@@ -106,16 +155,64 @@ Consolidation done on the same branch: `@page_handler` decorator (retires
 four copies of the page-route try/except envelope) and a shared
 `_load_message_page()` helper (hierarchy page + scroll fragment).
 
-Remaining hardening ideas, genuinely optional (not blocking a stable
-single-user baseline):
-- Tighten CSP `script-src` from `'unsafe-inline'` to per-request nonces
-  (requires moving the templates' inline init scripts to use a nonce).
-- Rotate the session identifier itself on login (Flask's client-side
-  sessions have no server-side id; the current `session.clear()` +
-  fresh-key approach is the practical equivalent).
+## Security & hardening — DONE (2026-07-08, `feature/csp-nonces-login-audit`)
+
+Cleared the last two "remaining hardening ideas" plus the app-side of the
+login-notification tripwire:
+
+- [x] **CSP `script-src` nonces**: dropped `'unsafe-inline'` for scripts in
+  favor of a per-request nonce (`csp_nonce()` memoized on `flask.g`, exposed
+  to templates via the context processor and emitted in the CSP header). The
+  three inline `<script>` blocks (base/index/hierarchy) carry the nonce; the
+  five inline `on*=` handlers were moved off the markup — nav/back links use
+  a delegated `data-loading` listener, the delete button an `addEventListener`
+  keyed off the existing `MESSAGE_ID`. `style-src` keeps `'unsafe-inline'`
+  (sanitized email bodies carry inline styles). Tests assert the nonce is
+  present/per-request, matches the inline blocks, and that no page ships
+  inline handlers.
+- [x] **Session rotation on login**: documented and regression-guarded — the
+  existing `session.clear()` on successful `/oauth2callback` drops every
+  pre-login key and reissues a freshly-signed cookie, which is the practical
+  equivalent of server-side session-id rotation for Flask's stateless
+  cookie sessions (defeats fixation). Belt test asserts the cookie is
+  reissued on login.
+- [x] **Login-notification log line** (app-side of the tripwire below):
+  successful sign-in emits a structured `login-event` line
+  (authenticated_user, ip via ProxyFix'd `remote_addr`, user_agent). The
+  Cloud Monitoring log-based alert that turns it into an email is the
+  remaining **ops** step (see the enhancement item).
 
 ## Known Issues
 
+- **`get_message_details` has no retry → a transient network blip renders a
+  broken message page** (observed 2026-07-08, pre-existing; candidate
+  `bugfix/message-detail-retry`). It's the only Gmail call not wrapped in
+  `@retry_with_backoff`, so a one-off `messages.get(format=full)` failure
+  (e.g. `SSLEOFError: UNEXPECTED_EOF_WHILE_READING`) is caught and returns
+  `{}`; `view_message` then renders `message.html` with an empty `message`,
+  so `MESSAGE_ID` is empty and the page fires `/api/message//status` and
+  `/api/mark-read/` (404s). Confirmed transient: the id was valid
+  (`/api/message/<id>/status` returned 200 on retry). Fix: (1) wrap the
+  fetch in `@retry_with_backoff` like every other call; (2) when it still
+  fails, render an error page instead of a silent empty shell. **Downstream
+  symptom:** when a message page loads broken (empty `MESSAGE_ID`),
+  `initializeNavigation()` can't match it in the saved `emailNavContext`, so
+  it discards the context and the message's **Back link falls back to `/`
+  (home) instead of the folder** — an intermittent "Back goes to homepage"
+  that tracks the same transient failures. Fixing the retry/shell should
+  clear it. **Also bundle into this bugfix:** make **Random-opened** emails
+  return Back to the originating folder too — the Random path
+  (`initializeRandomEmail`) currently navigates without calling
+  `saveNavigationContext`, so Back falls to home; it should save the same
+  context (visible ids + `listUrl` + label) before navigating, like the
+  card/subject-link paths.
+- **Relative image URLs in email bodies cause spurious `/message/<junk>`
+  requests** (pre-existing, cosmetic log spam). A sanitized body with e.g.
+  `<img src="spacer.gif">` resolves against the current page URL
+  (`/message/<id>/`), so the browser fetches `/message/spacer.gif` → the
+  message route → `get_message_details("spacer.gif")` → `HttpError 400
+  Invalid id value`. Options: sanitize/strip relative `src`/`href`, or set a
+  `<base>`/route guard. Low priority.
 - **Google Advanced Protection Program is incompatible with this app**: APP
   on a consumer account blocks all unverified third-party OAuth apps from
   Gmail scopes, including our own OAuth client. This applies in every phase

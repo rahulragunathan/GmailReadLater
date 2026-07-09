@@ -67,11 +67,21 @@ Usage:
 """
 
 import os
+import secrets
 import threading
 from datetime import timedelta
 from functools import wraps
 from typing import Callable, List
-from flask import Flask, render_template, jsonify, request, redirect, session, url_for
+from flask import (
+    Flask,
+    g,
+    render_template,
+    jsonify,
+    request,
+    redirect,
+    session,
+    url_for,
+)
 from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 from gmail_auth import GmailAuthenticator
@@ -123,11 +133,26 @@ _gmail_init_lock = threading.Lock()
 logger = AppLogger(os.path.splitext(os.path.basename(__file__))[0]).get_logger()
 
 
+def csp_nonce():
+    """Per-request CSP nonce, generated once and memoized on flask.g.
+
+    Both the template context (inline <script nonce=...>) and the CSP
+    response header read this, so they always agree for a given request.
+    """
+    if not hasattr(g, "csp_nonce"):
+        g.csp_nonce = secrets.token_urlsafe(16)
+    return g.csp_nonce
+
+
 @app.context_processor
 def inject_globals():
-    """Expose whether the auth gate is active, so templates can show the
-    sign-out control only when there's a session to sign out of."""
-    return {"auth_gate_enabled": bool(Config.ALLOWED_USER_EMAIL)}
+    """Expose template globals: the auth-gate flag (so the sign-out control
+    shows only when there's a session to sign out of) and the per-request
+    CSP nonce that inline <script> blocks must carry."""
+    return {
+        "auth_gate_enabled": bool(Config.ALLOWED_USER_EMAIL),
+        "csp_nonce": csp_nonce(),
+    }
 
 
 @app.after_request
@@ -146,10 +171,12 @@ def add_header(response):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "-1"
 
-    # Security response headers (defense-in-depth). CSP allows inline
-    # script/style because the templates use them, and permits https/data
-    # images so sanitized email bodies still render; frame-ancestors blocks
-    # clickjacking. Tightening script-src to nonces is a future item.
+    # Security response headers (defense-in-depth). script-src uses a
+    # per-request nonce (no 'unsafe-inline'), so only our own inline
+    # <script nonce=...> blocks run. style-src keeps 'unsafe-inline'
+    # because sanitized email bodies carry inline styles; img-src permits
+    # https/data so those bodies still render; frame-ancestors blocks
+    # clickjacking.
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -157,7 +184,7 @@ def add_header(response):
         "default-src 'self'; "
         "img-src 'self' https: data:; "
         "style-src 'self' 'unsafe-inline'; "
-        "script-src 'self' 'unsafe-inline'; "
+        f"script-src 'self' 'nonce-{csp_nonce()}'; "
         "base-uri 'self'; "
         "object-src 'none'; "
         "frame-ancestors 'none'"
@@ -265,12 +292,23 @@ def oauth2callback():
         session.pop("oauth_redirect_uri", None)
         return render_template("error.html", error="Sign-in failed."), 400
 
-    # Start a clean session on login: drop any pre-existing (possibly
-    # attacker-seeded) keys before recording the authenticated user.
+    # Session rotation on login: clear() drops every pre-existing key
+    # (including the transient oauth_state and any attacker-seeded values),
+    # then the writes below emit a freshly-signed session cookie. This
+    # defeats session fixation — no pre-login cookie survives sign-in.
     session.clear()
     if email:
         session["authenticated_user"] = email
         session.permanent = True
+        # Structured, greppable login line: a Cloud Monitoring log-based
+        # alert matches "login-event" and emails the owner on every sign-in.
+        # remote_addr comes from X-Forwarded-For via ProxyFix on Cloud Run.
+        logger.info(
+            "login-event authenticated_user=%s ip=%s user_agent=%r",
+            email,
+            request.remote_addr,
+            request.headers.get("User-Agent", "-"),
+        )
 
     # A fresh token means the cached service holds stale credentials; drop it
     # so the next request rebuilds it against the new token.

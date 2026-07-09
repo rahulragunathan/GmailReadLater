@@ -46,6 +46,73 @@ class TestSessionLifecycle:
             assert "attacker_planted" not in session
             assert session.get("authenticated_user") == "owner@example.com"
 
+    def test_login_reissues_session_cookie(self, app_module, client, monkeypatch):
+        """Rotation belt-and-suspenders: a successful sign-in emits a fresh
+        Set-Cookie, so the browser holds a newly-signed session cookie rather
+        than continuing the pre-login one."""
+        monkeypatch.setattr(
+            app_module.authenticator,
+            "handle_oauth_callback",
+            lambda *a, **kw: "owner@example.com",
+        )
+        with client.session_transaction() as session:
+            session["oauth_state"] = "s1"
+        response = client.get("/oauth2callback?code=x&state=s1")
+        assert "session=" in response.headers.get("Set-Cookie", "")
+
+
+class TestLoginNotification:
+    """A successful sign-in emits one greppable structured log line so a
+    Cloud Monitoring log-based alert can email the owner on every login."""
+
+    MARKER = "login-event"
+
+    def _arrange_success(self, app_module, client, monkeypatch):
+        monkeypatch.setattr(
+            app_module.authenticator,
+            "handle_oauth_callback",
+            lambda *a, **kw: "owner@example.com",
+        )
+        with client.session_transaction() as session:
+            session["oauth_state"] = "s1"
+
+    def _login_lines(self, caplog):
+        return [r.getMessage() for r in caplog.records if self.MARKER in r.getMessage()]
+
+    def test_successful_login_logs_structured_event(
+        self, app_module, client, monkeypatch, caplog
+    ):
+        import logging
+
+        self._arrange_success(app_module, client, monkeypatch)
+        with caplog.at_level(logging.INFO):
+            client.get(
+                "/oauth2callback?code=x&state=s1",
+                headers={"User-Agent": "PhoneBrowser/1.0"},
+            )
+        lines = self._login_lines(caplog)
+        assert len(lines) == 1
+        assert "owner@example.com" in lines[0]
+        assert "PhoneBrowser/1.0" in lines[0]
+        assert "ip=" in lines[0]
+
+    def test_rejected_login_logs_no_event(
+        self, app_module, client, monkeypatch, caplog
+    ):
+        import logging
+
+        from exceptions import AuthenticationError
+
+        def reject(*a, **kw):
+            raise AuthenticationError("wrong account")
+
+        monkeypatch.setattr(app_module.authenticator, "handle_oauth_callback", reject)
+        with client.session_transaction() as session:
+            session["oauth_state"] = "s1"
+        with caplog.at_level(logging.INFO):
+            client.get("/oauth2callback?code=x&state=s1")
+        assert self._login_lines(caplog) == []
+
 
 class TestSecurityHeaders:
     def test_security_headers_present(self, app_module, fake_manager, client):
@@ -58,6 +125,78 @@ class TestSecurityHeaders:
     def test_csp_forbids_framing(self, app_module, fake_manager, client):
         csp = client.get("/").headers.get("Content-Security-Policy", "")
         assert "frame-ancestors 'none'" in csp
+
+
+class TestCspNonce:
+    @staticmethod
+    def _nonce_from_header(csp):
+        import re
+
+        match = re.search(r"'nonce-([^']+)'", csp)
+        return match.group(1) if match else None
+
+    @staticmethod
+    def _directive(csp, name):
+        for part in csp.split(";"):
+            part = part.strip()
+            if part.startswith(name + " ") or part == name:
+                return part
+        return ""
+
+    def test_script_src_uses_nonce_not_unsafe_inline(
+        self, app_module, fake_manager, client
+    ):
+        csp = client.get("/").headers.get("Content-Security-Policy", "")
+        script_src = self._directive(csp, "script-src")
+        assert "'nonce-" in script_src
+        assert "'unsafe-inline'" not in script_src
+
+    def test_inline_scripts_carry_the_header_nonce(
+        self, app_module, fake_manager, client
+    ):
+        response = client.get("/")
+        nonce = self._nonce_from_header(
+            response.headers.get("Content-Security-Policy", "")
+        )
+        assert nonce
+        # The inline <script> block from base.html must carry that exact nonce
+        assert f'<script nonce="{nonce}">' in response.get_data(as_text=True)
+
+    def test_nonce_differs_per_request(self, app_module, fake_manager, client):
+        first = self._nonce_from_header(
+            client.get("/").headers.get("Content-Security-Policy", "")
+        )
+        second = self._nonce_from_header(
+            client.get("/").headers.get("Content-Security-Policy", "")
+        )
+        assert first and second and first != second
+
+    def test_style_src_still_allows_inline(self, app_module, fake_manager, client):
+        # Sanitized email bodies rely on inline styles; keep unsafe-inline there
+        csp = client.get("/").headers.get("Content-Security-Policy", "")
+        assert "'unsafe-inline'" in self._directive(csp, "style-src")
+
+
+class TestNoInlineEventHandlers:
+    """Inline on*= handlers are blocked once unsafe-inline is dropped from
+    script-src, so no rendered page may rely on them."""
+
+    def test_base_layout_has_no_inline_handlers(self, app_module, fake_manager, client):
+        assert "onclick=" not in client.get("/").get_data(as_text=True)
+
+    def test_message_page_has_no_inline_handlers(
+        self, app_module, fake_manager, client
+    ):
+        fake_manager.message_details = {
+            "m1": {
+                "id": "m1",
+                "subject": "Hi",
+                "sender": "a@b.com",
+                "date": "today",
+                "body": "<p>hello</p>",
+            }
+        }
+        assert "onclick=" not in client.get("/message/m1").get_data(as_text=True)
 
 
 class TestGenericErrorMessages:
