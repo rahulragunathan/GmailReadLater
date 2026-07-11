@@ -264,3 +264,20 @@ class TestLogoutUi:
         monkeypatch.setattr(app_module.Config, "ALLOWED_USER_EMAIL", None)
         body = client.get("/").get_data(as_text=True)
         assert 'action="/logout"' not in body
+
+
+class TestMessagePageErrorHandling:
+    def test_failed_fetch_shows_error_page_not_empty_shell(
+        self, app_module, fake_manager, client, monkeypatch
+    ):
+        """When get_message_details raises (persistent fetch failure), the
+        message route must return an error page — not a 200 shell with an
+        empty MESSAGE_ID that then fires /api/message//status."""
+
+        def boom(message_id, use_cache=True):
+            raise RuntimeError("transient fetch failure")
+
+        monkeypatch.setattr(app_module.gmail_manager, "get_message_details", boom)
+        response = client.get("/message/m1")
+        assert response.status_code == 500
+        assert "const MESSAGE_ID = '';" not in response.get_data(as_text=True)

@@ -55,3 +55,19 @@ def test_img_keeps_src_and_dimensions():
     assert 'src="https://example.com/pic.png"' in result
     assert 'width="100"' in result
     assert "onerror" not in result
+
+
+def test_safe_inline_style_preserved():
+    # With a CSS sanitizer configured, safe inline styles survive (they were
+    # previously dropped wholesale, degrading newsletter rendering).
+    result = sanitize_html('<p style="color: red;">hi</p>')
+    assert "color" in result
+    assert "red" in result
+
+
+def test_dangerous_inline_style_property_removed():
+    # The CSS sanitizer keeps allow-listed properties and drops the rest, so
+    # a risky property like `position` doesn't survive alongside a safe one.
+    result = sanitize_html('<p style="color: red; position: fixed;">hi</p>')
+    assert "color" in result
+    assert "position" not in result

@@ -7,6 +7,8 @@ HttpMockSequence fake raises if the code makes more API requests than the
 test provides responses for, so cache-hit assertions are structural.
 """
 
+import pytest
+
 LABELS_RESPONSE = {
     "labels": [
         {"id": "Label_1", "name": "Media Archive", "type": "user"},
@@ -69,6 +71,36 @@ class TestGetLabelMessages:
     def test_unknown_label_returns_empty(self, manager_factory):
         manager = manager_factory([(200, LABELS_RESPONSE)])
         assert manager.get_label_messages("Nope") == []
+
+
+class TestGetMessageDetailsRetry:
+    """A transient failure on the full-message fetch must be retried by the
+    @retry_with_backoff decorator (previously an internal catch-all swallowed
+    the error and returned {}, so the decorator never saw it and the message
+    page rendered a broken empty shell)."""
+
+    def test_retries_transient_error_then_succeeds(
+        self, manager_factory, no_retry_sleep
+    ):
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),  # warms the label-name cache
+                (503, {"error": {"message": "backend error"}}),
+                (200, metadata_message("m1", "Hello", "a@b.com", "", [])),
+            ]
+        )
+        manager.get_labels()
+        result = manager.get_message_details("m1")
+        assert result["id"] == "m1"
+        assert result["subject"] == "Hello"
+
+    def test_raises_after_persistent_failure(self, manager_factory, no_retry_sleep):
+        from googleapiclient.errors import HttpError
+
+        # DEFAULT_MAX_RETRIES = 3 -> 4 attempts, all failing
+        manager = manager_factory([(503, {"error": {"message": "down"}})] * 4)
+        with pytest.raises(HttpError):
+            manager.get_message_details("m1")
 
 
 class TestSingleModify:

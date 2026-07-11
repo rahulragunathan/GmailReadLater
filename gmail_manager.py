@@ -97,6 +97,7 @@ import ssl
 import socket
 from datetime import datetime
 import bleach
+from bleach.css_sanitizer import CSSSanitizer
 
 # Module-level logger for retry decorator
 _module_logger = AppLogger("gmail_manager").get_logger()
@@ -189,6 +190,14 @@ ALLOWED_ATTRIBUTES = {
 }
 
 
+# Sanitizes inline `style` attribute values: keeps bleach's default
+# allow-list of safe CSS properties (color, font, margin, text-align, …) and
+# drops the rest. Without this, allowing the `style` attribute makes bleach
+# strip every inline style wholesale (and warn), degrading how newsletters
+# render. Module-level so tinycss2 parsing setup happens once.
+_CSS_SANITIZER = CSSSanitizer()
+
+
 def sanitize_html(html_content: str) -> str:
     """
     Sanitize HTML content to prevent XSS attacks.
@@ -212,7 +221,11 @@ def sanitize_html(html_content: str) -> str:
     )
 
     return bleach.clean(
-        html_content, tags=ALLOWED_TAGS, attributes=ALLOWED_ATTRIBUTES, strip=True
+        html_content,
+        tags=ALLOWED_TAGS,
+        attributes=ALLOWED_ATTRIBUTES,
+        css_sanitizer=_CSS_SANITIZER,
+        strip=True,
     )
 
 
@@ -783,24 +796,26 @@ class GmailManager:
                 self.logger.debug(f"Cache hit for message {message_id}")
                 return cached
 
-        try:
-            message = (
-                self.service.users()
-                .messages()
-                .get(userId="me", id=message_id, format="full")
-                .execute()
-            )
-            parsed = self._parse_message(message)
+        # No local try/except here: transient failures (SSL/timeout/5xx/429)
+        # must propagate to @retry_with_backoff so they get retried, and a
+        # persistent failure must raise so the caller renders an error page
+        # instead of a silently-empty message shell. (A previous catch-all
+        # returned {} on any error, which both defeated the retry decorator
+        # and produced broken pages with an empty message id.)
+        message = (
+            self.service.users()
+            .messages()
+            .get(userId="me", id=message_id, format="full")
+            .execute()
+        )
+        parsed = self._parse_message(message)
 
-            # Cache the result
-            if parsed:
-                self._message_cache.set(message_id, parsed)
-                self.logger.debug(f"Cached message {message_id}")
+        # Cache the result
+        if parsed:
+            self._message_cache.set(message_id, parsed)
+            self.logger.debug(f"Cached message {message_id}")
 
-            return parsed
-        except Exception as e:
-            self.logger.error(f"Error fetching message details: {e}")
-            return {}
+        return parsed
 
     def _parse_message(self, message: Dict) -> Dict:
         """Parse message with robust error handling for missing or malformed data"""

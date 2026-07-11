@@ -306,15 +306,20 @@ main {
     height: auto;
 }
 
+/* Keep full-width + cell padding (many newsletters rely on a full-width outer
+   table whose inner align="center" cell centers the content, and on some cell
+   padding for breathing room), but DON'T draw cell borders: forcing borders
+   drew a visible grid of "boxes" over what are really layout tables. The
+   email's own inline styles (preserved by the CSS sanitizer) still win over
+   these. */
 .message-body table {
-    border-collapse: collapse;
     width: 100%;
+    border-collapse: collapse;
 }
 
 .message-body table td,
 .message-body table th {
     padding: 8px;
-    border: 1px solid var(--border-color);
 }
 
 .empty-state {

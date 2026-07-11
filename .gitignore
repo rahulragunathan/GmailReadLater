@@ -13,7 +13,11 @@ env/
 .env
 *.json
 !package.json
+!package-lock.json
 !static/manifest.json
+
+# Node / JS test harness (vitest)
+node_modules/
 
 # Ignore local Claude Code configurations
 .claude/settings.local.json

@@ -86,10 +86,15 @@ async function apiPost(url) {
     });
 }
 
-// Load message status and navigation on page load
+// Set up the Back link + prev/next from sessionStorage as soon as the DOM is
+// ready. This is synchronous (no network), so Back points at the originating
+// folder immediately — previously it ran only after the status API round-trip
+// on window 'load', leaving Back pointing home for a beat.
+document.addEventListener('DOMContentLoaded', initializeNavigation);
+
+// Load message status and auto-mark on full page load
 window.addEventListener('load', async function() {
     await loadMessageStatus();
-    initializeNavigation();
 
     // Set up auto-mark as read after 3 seconds if currently unread
     if (!messageStatus.is_read) {

@@ -81,7 +81,7 @@ All API endpoints return:
 
 ### Security
 - **CSRF Protection**: Flask-WTF with session-based tokens (no expiration)
-- **XSS Prevention**: HTML sanitized with bleach in `gmail_manager.py`
+- **XSS Prevention**: email HTML sanitized with bleach in `gmail_manager.py` (`sanitize_html`); `<style>`/`<script>` blocks stripped, and inline `style=` attributes are sanitized (not dropped) via a `bleach[css]` `CSSSanitizer` so safe newsletter styling survives
 - **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
 - **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, `/logout`, and static files; the OAuth callback verifies which account was authorized *before* saving the token, validates OAuth `state` against the session (login-CSRF), and rotates the session on login
 - **Session lifecycle**: cookies are HttpOnly + SameSite=Lax (+ Secure when deployed) with a 7-day `PERMANENT_SESSION_LIFETIME`; on successful sign-in `session.clear()` rotates the session (drops any pre-login/attacker-seeded keys → fresh signed cookie, defeats fixation); `POST /logout` clears the session
@@ -146,16 +146,19 @@ When making changes to the codebase:
 
 ## Testing
 
-Automated tests live in `tests/` and run with pytest:
+Python tests live in `tests/` and run with pytest; client-side JS tests live
+in `tests/js/` and run with vitest:
 
 ```bash
-.venv/bin/pytest
+.venv/bin/pytest        # Python (Flask routes, GmailManager, sanitizer)
+npm test                # JavaScript (vitest + jsdom); npm install first
 ```
 
 - Development follows strict TDD: write a failing test before any production code change.
 - The Gmail API is faked at the HTTP boundary (`HttpMockSequence` + static discovery in `tests/conftest.py`), so tests exercise the real client-library code paths with no network access.
 - Flask route tests inject `FakeGmailManager` (see `tests/conftest.py`); CSRF is disabled in test config.
-- Dev dependencies: `pip install -r requirements-dev.txt`.
+- **JS tests** (`tests/js/`, `vitest.config.js`): `message-management.js` is a classic IIFE script (no ES exports), so tests load it via `readFileSync` + `new Function` into a jsdom DOM and drive the public `initializeMessageManagement()` API. `node_modules/` is gitignored; `package.json` pins vitest + jsdom.
+- Dev dependencies: `pip install -r requirements-dev.txt` (Python); `npm install` (JS).
 
 Manual browser verification at http://127.0.0.1:5000 remains the end-to-end check before each phase is committed.
 

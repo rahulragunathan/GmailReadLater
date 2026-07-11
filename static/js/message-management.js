@@ -198,11 +198,15 @@ const MessageManager = (function() {
                     showLoading('Opening random email...');
                     const randomIndex = Math.floor(Math.random() * messageCards.length);
                     const randomMessageId = messageCards[randomIndex].dataset.messageId;
+                    // Save context so the message page's Back link returns to
+                    // this folder, matching the card/subject-link open paths
+                    saveNavigationContext(randomMessageId);
                     window.location.href = `/message/${randomMessageId}`;
                 } else if (messageIds.length > 0) {
                     showLoading('Opening random email...');
                     const randomIndex = Math.floor(Math.random() * messageIds.length);
                     const randomMessageId = messageIds[randomIndex];
+                    saveNavigationContext(randomMessageId);
                     window.location.href = `/message/${randomMessageId}`;
                 }
             });
