@@ -82,6 +82,8 @@ class TestAuthGate:
     @pytest.fixture
     def gated(self, app_module, monkeypatch):
         monkeypatch.setattr(app_module.Config, "ALLOWED_USER_EMAIL", self.OWNER)
+        # Deterministic session epoch so a valid session just needs epoch 0.
+        monkeypatch.setattr(app_module, "get_session_epoch", lambda: 0)
         return app_module
 
     def test_unauthenticated_page_request_redirects_to_authorize(
@@ -99,6 +101,7 @@ class TestAuthGate:
     def test_authenticated_owner_session_passes(self, gated, fake_manager, client):
         with client.session_transaction() as session:
             session["authenticated_user"] = self.OWNER
+            session["session_epoch"] = 0
         assert client.get("/").status_code == 200
 
     def test_wrong_account_session_rejected(self, gated, fake_manager, client):
@@ -211,8 +214,10 @@ class TestGateEmailCaseInsensitivity:
         monkeypatch.setattr(
             app_module.Config, "ALLOWED_USER_EMAIL", "Owner@Example.com"
         )
+        monkeypatch.setattr(app_module, "get_session_epoch", lambda: 0)
         with client.session_transaction() as session:
             session["authenticated_user"] = "owner@example.com"
+            session["session_epoch"] = 0
         assert client.get("/").status_code == 200
 
 

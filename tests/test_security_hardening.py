@@ -61,6 +61,64 @@ class TestSessionLifecycle:
         assert "session=" in response.headers.get("Set-Cookie", "")
 
 
+class TestSignOutEverywhere:
+    """A persisted session epoch is stamped into each session at login and
+    checked by the gate; 'Sign out everywhere' bumps it, invalidating every
+    existing session."""
+
+    OWNER = "owner@example.com"
+
+    def test_login_stamps_current_epoch(self, app_module, client, monkeypatch):
+        monkeypatch.setattr(
+            app_module.authenticator,
+            "handle_oauth_callback",
+            lambda *a, **kw: self.OWNER,
+        )
+        monkeypatch.setattr(app_module, "get_session_epoch", lambda: 7)
+        with client.session_transaction() as session:
+            session["oauth_state"] = "s1"
+        client.get("/oauth2callback?code=x&state=s1")
+        with client.session_transaction() as session:
+            assert session.get("session_epoch") == 7
+
+    def test_stale_epoch_session_is_rejected(
+        self, app_module, fake_manager, client, monkeypatch
+    ):
+        monkeypatch.setattr(app_module.Config, "ALLOWED_USER_EMAIL", self.OWNER)
+        monkeypatch.setattr(app_module, "get_session_epoch", lambda: 5)
+        with client.session_transaction() as session:
+            session["authenticated_user"] = self.OWNER
+            session["session_epoch"] = 4  # stale: signed out everywhere since
+        response = client.get("/")
+        assert response.status_code == 302
+        assert "/authorize" in response.headers["Location"]
+
+    def test_matching_epoch_session_passes(
+        self, app_module, fake_manager, client, monkeypatch
+    ):
+        monkeypatch.setattr(app_module.Config, "ALLOWED_USER_EMAIL", self.OWNER)
+        monkeypatch.setattr(app_module, "get_session_epoch", lambda: 5)
+        with client.session_transaction() as session:
+            session["authenticated_user"] = self.OWNER
+            session["session_epoch"] = 5
+        assert client.get("/").status_code == 200
+
+    def test_logout_all_bumps_epoch_and_clears_session(
+        self, app_module, client, monkeypatch
+    ):
+        bumped = []
+        monkeypatch.setattr(
+            app_module, "bump_session_epoch", lambda: (bumped.append(True), 1)[1]
+        )
+        with client.session_transaction() as session:
+            session["authenticated_user"] = self.OWNER
+        response = client.post("/logout-all")
+        assert response.status_code == 302
+        assert bumped == [True]
+        with client.session_transaction() as session:
+            assert "authenticated_user" not in session
+
+
 class TestLoginNotification:
     """A successful sign-in emits one greppable structured log line so a
     Cloud Monitoring log-based alert can email the owner on every login."""
@@ -254,10 +312,13 @@ class TestLogoutUi:
         self, app_module, fake_manager, client, monkeypatch
     ):
         monkeypatch.setattr(app_module.Config, "ALLOWED_USER_EMAIL", self.OWNER)
+        monkeypatch.setattr(app_module, "get_session_epoch", lambda: 0)
         with client.session_transaction() as session:
             session["authenticated_user"] = self.OWNER
+            session["session_epoch"] = 0
         body = client.get("/").get_data(as_text=True)
         assert 'action="/logout"' in body
+        assert 'action="/logout-all"' in body
         assert 'method="POST"' in body or 'method="post"' in body
 
     def test_signout_control_hidden_without_gate(

@@ -31,6 +31,10 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="logout-btn">Sign out</button>
                 </form>
+                <form method="POST" action="/logout-all" class="logout-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="logout-btn">Sign out everywhere</button>
+                </form>
                 {% endif %}
             </div>
         </div>

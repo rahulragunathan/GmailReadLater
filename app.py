@@ -87,7 +87,7 @@ from flask_wtf.csrf import CSRFProtect
 from werkzeug.middleware.proxy_fix import ProxyFix
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
-from token_store import make_token_store
+from token_store import make_token_store, make_epoch_store
 from logger import AppLogger
 from config import Config
 from exceptions import (
@@ -132,6 +132,45 @@ service = None
 gmail_manager = None
 _gmail_init_lock = threading.Lock()
 logger = AppLogger(os.path.splitext(os.path.basename(__file__))[0]).get_logger()
+
+# Session epoch: a persisted integer stamped into each session at login and
+# checked by the auth gate. "Sign out everywhere" bumps it, so every existing
+# session (carrying an older epoch) is invalidated without rotating the
+# cookie-signing secret / redeploying. Cached in memory to avoid a store read
+# per request — the service runs a single instance (max-instances=1), so the
+# cache stays coherent; it's (re)loaded from the store on cold start.
+_epoch_store = make_epoch_store()
+_epoch_lock = threading.Lock()
+_session_epoch = None
+
+
+def _load_epoch():
+    """Read the epoch from the store, defaulting to 0 when absent/malformed."""
+    raw = _epoch_store.load()
+    try:
+        return int(raw) if raw else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def get_session_epoch():
+    """Current session epoch, loaded from the store once then cached."""
+    global _session_epoch
+    if _session_epoch is None:
+        with _epoch_lock:
+            if _session_epoch is None:
+                _session_epoch = _load_epoch()
+    return _session_epoch
+
+
+def bump_session_epoch():
+    """Invalidate all sessions by incrementing the persisted epoch + cache."""
+    global _session_epoch
+    with _epoch_lock:
+        base = _session_epoch if _session_epoch is not None else _load_epoch()
+        _session_epoch = base + 1
+        _epoch_store.save(str(_session_epoch))
+    return _session_epoch
 
 
 def csp_nonce():
@@ -232,7 +271,15 @@ def enforce_auth_gate():
 
     user = session.get("authenticated_user")
     if user and user.lower() == Config.ALLOWED_USER_EMAIL.lower():
-        return None
+        # "Sign out everywhere" bumps the epoch; a session stamped with an
+        # older one is stale and must re-authenticate.
+        if session.get("session_epoch") == get_session_epoch():
+            return None
+        logger.info("Rejecting session with stale epoch (signed out everywhere)")
+        session.clear()
+        if request.path.startswith("/api/"):
+            return api_error("Authentication required", 401)
+        return redirect(url_for("authorize"))
 
     if user:
         logger.warning(f"Rejected request from non-owner session: {user}")
@@ -304,6 +351,9 @@ def oauth2callback():
     session.clear()
     if email:
         session["authenticated_user"] = email
+        # Stamp the current epoch so "sign out everywhere" can invalidate this
+        # session later by bumping it.
+        session["session_epoch"] = get_session_epoch()
         session.permanent = True
         # Structured, greppable login line: a Cloud Monitoring log-based
         # alert matches "login-event" and emails the owner on every sign-in.
@@ -328,6 +378,18 @@ def oauth2callback():
 @app.route("/logout", methods=["POST"])
 def logout():
     """Clear the session and return to sign-in."""
+    session.clear()
+    return redirect(url_for("index"))
+
+
+@app.route("/logout-all", methods=["POST"])
+def logout_all():
+    """Sign out every device: bump the session epoch (invalidating all
+    existing sessions) and clear this one. Requires an authenticated session —
+    the gate protects it, so an anonymous caller can't force-log-out the owner.
+    """
+    bump_session_epoch()
+    logger.info("Sign-out-everywhere: session epoch bumped")
     session.clear()
     return redirect(url_for("index"))
 

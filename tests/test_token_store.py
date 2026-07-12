@@ -89,3 +89,20 @@ class TestMakeTokenStore:
         monkeypatch.setattr(Config, "TOKEN_GCS_BUCKET", "my-bucket")
         store = make_token_store()
         assert isinstance(store, GcsTokenStore)
+
+
+class TestMakeEpochStore:
+    def test_local_file_store_by_default(self, monkeypatch):
+        from token_store import make_epoch_store
+
+        monkeypatch.setattr(Config, "TOKEN_GCS_BUCKET", None)
+        assert isinstance(make_epoch_store(), LocalFileTokenStore)
+
+    def test_gcs_store_uses_distinct_blob(self, monkeypatch):
+        from token_store import make_epoch_store
+
+        monkeypatch.setattr(Config, "TOKEN_GCS_BUCKET", "my-bucket")
+        store = make_epoch_store()
+        assert isinstance(store, GcsTokenStore)
+        # Separate object from the token so the epoch has its own state
+        assert store._blob_name == "session-epoch"

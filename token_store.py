@@ -85,3 +85,14 @@ def make_token_store():
     if Config.TOKEN_GCS_BUCKET:
         return GcsTokenStore(Config.TOKEN_GCS_BUCKET)
     return LocalFileTokenStore(Config.TOKEN_FILE)
+
+
+def make_epoch_store():
+    """Build the store holding the session epoch (a small integer used to
+    invalidate all sessions on 'sign out everywhere'). Uses the same backend
+    as the token — a separate GCS object on Cloud Run, or a sibling file
+    locally — so the epoch survives restarts/scale-to-zero."""
+    if Config.TOKEN_GCS_BUCKET:
+        return GcsTokenStore(Config.TOKEN_GCS_BUCKET, blob_name="session-epoch")
+    epoch_dir = os.path.dirname(Config.TOKEN_FILE) or "."
+    return LocalFileTokenStore(os.path.join(epoch_dir, "session_epoch"))
