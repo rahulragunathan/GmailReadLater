@@ -204,9 +204,32 @@ class TestBulkModify:
     def test_bulk_modify_failure_marks_all_failed(
         self, manager_factory, no_retry_sleep
     ):
+        # A systemic error (403) is not the one-bad-id case; all fail, and no
+        # per-message fallback is attempted (only one response is provided).
         manager = manager_factory([(403, {"error": {"code": 403}})])
         results = manager.bulk_modify(["m1", "m2"], add_label_ids=["UNREAD"])
         assert results == {"m1": False, "m2": False}
+
+    def test_bulk_modify_400_falls_back_to_per_message(
+        self, manager_factory, no_retry_sleep
+    ):
+        # One stale/invalid id makes batchModify reject the whole batch (400).
+        # We then retry per-message via the batch endpoint so the valid ids
+        # still apply and only the bad id fails.
+        manager = manager_factory(
+            [
+                (400, {"error": {"message": "Invalid id value"}}),  # batchModify
+                make_batch_response(
+                    [
+                        ("m1", 200, {"id": "m1"}),
+                        ("m2", 200, {"id": "m2"}),
+                        ("bad", 400, {"error": {"message": "Invalid id value"}}),
+                    ]
+                ),
+            ]
+        )
+        results = manager.bulk_modify(["m1", "m2", "bad"], remove_label_ids=["UNREAD"])
+        assert results == {"m1": True, "m2": True, "bad": False}
 
     def test_bulk_modify_invalidates_caches_once(self, manager_factory):
         manager = manager_factory(

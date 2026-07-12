@@ -1384,18 +1384,58 @@ class GmailManager:
 
         try:
             self._batch_modify_call(body)
-            success = True
+            results = {msg_id: True for msg_id in dict.fromkeys(message_ids)}
             self.logger.debug(f"Bulk modified {len(message_ids)} messages")
+        except HttpError as e:
+            if e.resp.status == 400:
+                # A single stale/invalid id (e.g. deleted from another device
+                # since the page loaded) makes batchModify reject the whole
+                # batch with 400. Retry per-message through the batch endpoint
+                # so the valid ids still apply and only the bad id(s) fail.
+                self.logger.warning(
+                    f"batchModify rejected the batch (400); falling back to "
+                    f"per-message modify for {len(message_ids)} ids: {e}"
+                )
+                results = self._per_message_modify(
+                    message_ids, add_label_ids, remove_label_ids
+                )
+            else:
+                self.logger.error(
+                    f"Bulk modify failed for {len(message_ids)} messages: {e}"
+                )
+                results = {msg_id: False for msg_id in dict.fromkeys(message_ids)}
         except Exception as e:
             self.logger.error(
                 f"Bulk modify failed for {len(message_ids)} messages: {e}"
             )
-            success = False
+            results = {msg_id: False for msg_id in dict.fromkeys(message_ids)}
 
         # batchModify is not guaranteed atomic server-side: even after a
         # failed call, drop cached state that may reflect a partial apply.
         self._invalidate_bulk(message_ids)
-        return {msg_id: success for msg_id in message_ids}
+        return results
+
+    def _per_message_modify(
+        self,
+        message_ids: List[str],
+        add_label_ids: List[str] = None,
+        remove_label_ids: List[str] = None,
+    ) -> Dict[str, bool]:
+        """Apply the same label change one message at a time via the batch
+        endpoint, so one invalid id doesn't fail the others. Returns per-id
+        success/failure (failed ids are absent from the batch result)."""
+        modify_body: Dict[str, Any] = {}
+        if add_label_ids:
+            modify_body["addLabelIds"] = add_label_ids
+        if remove_label_ids:
+            modify_body["removeLabelIds"] = remove_label_ids
+        fetched = self._batched_fetch(
+            message_ids,
+            lambda msg_id: self.service.users()
+            .messages()
+            .modify(userId="me", id=msg_id, body=modify_body),
+        )
+        return {msg_id: msg_id in fetched for msg_id in dict.fromkeys(message_ids)}
 
     def _invalidate_bulk(self, message_ids: List[str]):
         """Invalidate per-message caches, then clear label counts once."""
