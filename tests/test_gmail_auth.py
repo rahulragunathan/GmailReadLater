@@ -115,6 +115,63 @@ class TestTokenStoreIntegration:
         assert json.loads(store.raw)["refresh_token"] == "ref"
 
 
+class TestSkipReconsent:
+    """Repeat sign-ins skip the consent (+ unverified-app) screens when a
+    refresh token is already stored, and must never clobber that stored
+    refresh token when the repeat sign-in returns none."""
+
+    class Store:
+        def __init__(self, raw=None):
+            self.raw = raw
+
+        def load(self):
+            return self.raw
+
+        def save(self, data):
+            self.raw = data
+
+    def _token_json(self, refresh_token="ref"):
+        return json.dumps(
+            {
+                "token": "tok",
+                "refresh_token": refresh_token,
+                "client_id": "cid",
+                "client_secret": "sec",
+                "scopes": ["https://www.googleapis.com/auth/gmail.modify"],
+            }
+        )
+
+    def test_forces_consent_when_no_refresh_token(self, authenticator):
+        authenticator.token_store = self.Store(None)
+        url, _ = authenticator.get_authorization_url(REDIRECT_URI)
+        assert "prompt=consent" in url
+
+    def test_skips_consent_when_refresh_token_exists(self, authenticator):
+        authenticator.token_store = self.Store(self._token_json())
+        url, _ = authenticator.get_authorization_url(REDIRECT_URI)
+        assert "prompt=consent" not in url
+        assert "prompt=select_account" in url
+
+    def test_save_preserves_existing_refresh_token(self, authenticator):
+        from google.oauth2.credentials import Credentials
+
+        store = self.Store(self._token_json(refresh_token="old-ref"))
+        authenticator.token_store = store
+        # A repeat sign-in yields new access token but NO refresh token.
+        authenticator.creds = Credentials(
+            token="new-access",
+            refresh_token=None,
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id="cid",
+            client_secret="sec",
+            scopes=["https://www.googleapis.com/auth/gmail.modify"],
+        )
+        authenticator._save_credentials()
+        saved = json.loads(store.raw)
+        assert saved["refresh_token"] == "old-ref"
+        assert saved["token"] == "new-access"
+
+
 class TestThreadSafeTransport:
     def test_each_request_gets_its_own_http(self, authenticator, monkeypatch):
         """httplib2.Http is not thread-safe; under gunicorn threads every

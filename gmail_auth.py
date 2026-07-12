@@ -110,14 +110,37 @@ class GmailAuthenticator:
             self.logger.warning(f"Failed to load stored token: {e}")
             return None
 
+    def _has_stored_refresh_token(self) -> bool:
+        """True when the token store already holds a refresh token, so a
+        repeat sign-in need not force the consent screen to obtain one."""
+        raw = self.token_store.load()
+        if not raw:
+            return False
+        try:
+            return bool(json.loads(raw).get("refresh_token"))
+        except (json.JSONDecodeError, ValueError):
+            return False
+
     def _save_credentials(self):
         """Save credentials to JSON file."""
         if not self.creds:
             return
 
+        refresh_token = self.creds.refresh_token
+        if not refresh_token:
+            # A repeat sign-in without prompt=consent returns a new access
+            # token but no refresh token; keep the existing stored one rather
+            # than clobbering it with None, which would break silent refresh.
+            existing = self.token_store.load()
+            if existing:
+                try:
+                    refresh_token = json.loads(existing).get("refresh_token")
+                except (json.JSONDecodeError, ValueError):
+                    refresh_token = None
+
         token_data = {  # persisted via self.token_store below
             "token": self.creds.token,
-            "refresh_token": self.creds.refresh_token,
+            "refresh_token": refresh_token,
             "token_uri": self.creds.token_uri,
             "client_id": self.creds.client_id,
             "client_secret": self.creds.client_secret,
@@ -150,10 +173,16 @@ class GmailAuthenticator:
             redirect_uri=redirect_uri,
         )
 
+        # Force the consent screen only when we still need a refresh token.
+        # Once one is stored, repeat sign-ins (e.g. on a new device) use
+        # select_account, skipping the consent + unverified-app screens. The
+        # returning flow yields no new refresh token, and _save_credentials
+        # preserves the stored one so silent refresh keeps working.
+        prompt = "select_account" if self._has_stored_refresh_token() else "consent"
         authorization_url, state = flow.authorization_url(
             access_type="offline",
             include_granted_scopes="true",
-            prompt="consent",  # Force consent to ensure refresh token is returned
+            prompt=prompt,
         )
 
         with self._flows_lock:
