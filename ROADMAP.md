@@ -9,41 +9,18 @@ choose not to fix immediately lands here instead of getting lost.
 Quick index of everything still open — level of effort, whether it needs new
 infrastructure/cost, and why it isn't being done now. Details are in the
 sections below. **Nothing here is required**; the baseline app is complete and
-deployed. The only items that touch cost are the two load-balancer-adjacent
-ones (custom domain, IAP), and both have a $0 path.
+deployed, on a custom domain, with a login-alert tripwire. The only remaining
+item that touches cost is IAP (which has a $0 path).
 
 | Item | LOE | New infra / cost | Status / why not now |
 |---|---|---|---|
-| **Custom domain** | Low | **Free** direct mapping (auto TLS); LB alternative ~$18/mo | **In progress** — awaiting Search Console TXT verification |
-| **IAP hardening** | Med | Free path likely; may need an external HTTPS **load balancer (~$18/mo)** if the direct Cloud-Run-IAP integration isn't GA | Optional defense-in-depth — the app-level auth gate already restricts access to the owner |
-| **Login/session audit + revocation** | Med–High | ~$0 (app code) | Optional — one OAuth token used only by Cloud Run; rotating the cookie secret already force-logs-out all devices |
-| **Skip re-consent on repeat sign-ins** | Low–Med | None ($0) | Cosmetic UX — the consent screen on new devices is a minor annoyance, not a blocker |
-| **Per-item fallback for bulk label changes** | Low–Med | None ($0) | Rare edge (a stale ID mid-session); current all-or-nothing is acceptable |
-| **Sanitize `<style>` blocks** | Med | None ($0) | Fidelity nice-to-have; needs careful XSS testing before touching the sanitizer |
-| **Relative image URLs → spurious `/message/<junk>`** | Low | None ($0) | Cosmetic log noise only |
-| **Folder count badges not live-updated** | Low–Med | None ($0) | Minor — counts are correct on next navigation |
-| **Artifact Registry cleanup** | Trivial | Saves ~cents/mo | Negligible cost; do opportunistically |
+| **IAP hardening** | Med | Free path likely; may need an external HTTPS **load balancer (~$18/mo)** if the direct Cloud-Run-IAP integration isn't GA | Optional defense-in-depth — the app-level auth gate (and now epoch-based "sign out everywhere") already restrict access to the owner |
+| **Login-audit view + per-device revocation** | Med–High | ~$0 (app code) | Optional — global "sign out everywhere" already shipped; a per-device *list* + selective revocation needs a server-side session store, low value for one user |
+| **Sanitize `<style>` blocks** | Med–High | None ($0) | Deferred — bleach does **not** sanitize `<style>` element contents (verified), so this needs a hand-rolled tinycss2 stylesheet sanitizer + XSS review; re-expands the sanitizer's attack surface for a partial fidelity gain |
 | **Gmail push notifications** | High | Pub/Sub (free tier) | Only relevant if the Firestore sync worker is built |
 | **Offline reading (service worker)** | High | None | Rejected — iOS evicts storage / has no background sync |
 | **Advanced Protection incompatibility** | N/A | $0 | External Google constraint — can't be coded away; mitigated by manual account hardening |
 | **Firestore sync + FastAPI port** | **XL (weeks)** | Firestore + Scheduler + Pub/Sub — **~$0** on free tiers | **Deferred** — sole driver was browsing speed, which Phase 1 batching already solved; large rewrite risk for no felt benefit |
-
-## Next up
-
-- **Custom domain** `readlater.rahulragunathan.com` (ops, in progress): map the
-  subdomain to the Cloud Run service for a memorable URL instead of the
-  `*.run.app` hash. The apex `rahulragunathan.com` is unaffected — this is just
-  a `readlater` DNS record (on Google Domains / Squarespace). Use Cloud Run
-  **direct domain mapping** (`gcloud run domain-mappings create --service
-  gmail-read-later --region us-central1 --domain readlater.rahulragunathan.com`),
-  which is free with auto-managed TLS (a global external Application Load
-  Balancer is the heavier ~$18/mo production alternative — overkill for one
-  user). Prerequisite: verify domain ownership in Search Console (TXT record at
-  the DNS provider) before the mapping can be created. **App change required:**
-  set `APP_BASE_URL` to the new https URL and register
-  `https://readlater.rahulragunathan.com/oauth2callback` in the OAuth client,
-  then redeploy (session/OAuth are host-specific, so the redirect URI must
-  match the domain used).
 
 ## Enhancements (not scheduled)
 
@@ -51,56 +28,36 @@ ones (custom domain, IAP), and both have a $0 path.
   front of the service (`--iap`) so unauthenticated traffic never reaches the
   app. Verify the Cloud Run IAP integration is GA at deploy time; free and
   scale-to-zero compatible.
-- **Login/session audit + revocation** (sensitivity: Gmail access): there is
-  **no per-session/per-device list** today — the app uses stateless Flask
-  signed-cookie sessions (nothing tracked server-side) and a single OAuth
-  token used only by the Cloud Run service, so all Gmail access originates
-  there, not per device. *Checkable now:* Cloud Run request logs
-  (`gcloud run services logs read gmail-read-later --region us-central1`) show
-  source IPs/timestamps; Gmail's "Last account activity" lists authorized-app
-  access; the Google Account connections page confirms/revokes the grant. To
-  force-log-out **all** devices: add a new version to the `gmail-flask-secret`
-  secret and redeploy (rotates the cookie-signing key). *To build:* (1) a
-  login-audit view surfacing the `login-event` lines the app now emits; (2)
-  selective revocation ("sign out my other devices"), which needs a
-  server-side session store or a session-epoch checked by the gate — stateless
-  cookies can't be individually revoked; `/logout` only clears the calling
-  browser.
-- **Skip re-consent on repeat sign-ins**: the OAuth flow forces
-  `prompt=consent` on every login to guarantee a refresh token, so each new
-  device/browser sign-in shows the consent + unverified-app screens. Could
-  request consent only when no refresh token exists server-side.
-- **Per-item fallback for bulk label changes**: `batchModify` is
-  all-or-nothing client-side — one invalid ID (e.g. a message deleted from
-  another device since the page loaded) fails the whole selection. Could retry
-  failed calls per-message so one stale ID doesn't block the other 49.
+- **Login-audit view + per-device revocation** (sensitivity: Gmail access):
+  the global tripwire + kill-switch are done — every sign-in emits a
+  `login-event` line (→ email alert) and the **"Sign out everywhere"** button
+  bumps a persisted session epoch that invalidates all sessions. What remains
+  is finer-grained: (1) an in-app **recent-sign-ins view** surfacing the
+  `login-event` data (would query Cloud Logging or a small event store); (2)
+  **per-device** selective revocation ("sign out *this* device"), which needs a
+  server-side per-session store — stateless signed-cookie sessions can't be
+  individually revoked. Low value for a single user, hence unscheduled.
 - **Gmail push notifications**: replace Cloud Scheduler polling with Gmail
   `watch` + Pub/Sub push *if* the Firestore sync worker is ever built,
   reducing out-of-band change staleness from ~10 minutes to seconds.
 - **Sanitize `<style>` blocks instead of dropping them**: `sanitize_html`
   strips `<head><style>` blocks wholesale (XSS safety), so newsletters that
   center/lay-out via CSS classes lose it and can render left-aligned. Inline
-  `style=` attributes are now preserved (see Completed); extending a CSS
-  sanitizer to `<style>` block contents would recover class-based layout.
+  `style=` attributes are preserved (bleach `CSSSanitizer`, see Completed), but
+  **bleach does not sanitize `<style>` element contents** — with `style`
+  allowed it passes the raw CSS through (verified: `position:fixed`,
+  `@import url(...)`, `expression(...)` all survive). Recovering class-based
+  layout safely therefore needs a **hand-rolled tinycss2 stylesheet sanitizer**
+  (parse rules, keep declarations via bleach's property allowlist, recurse
+  `@media`, drop `@import`/`@font-face`/`url(...)`), plus XSS review — a focused
+  effort, not a casual batch item, since it re-expands the sanitizer's attack
+  surface for a partial fidelity gain.
 - **Offline reading via service worker**: deliberately rejected for now (iOS
   has no background sync and evicts storage); revisit only if reading on a
   plane becomes a real need.
-- **Artifact Registry cleanup**: repeated `gcloud run deploy --source .`
-  accumulates container images (cents/month at worst). Periodically delete old
-  images, or add a cleanup policy on the auto-created repo.
 
 ## Known Issues
 
-- **Relative image URLs in email bodies cause spurious `/message/<junk>`
-  requests** (cosmetic log spam). A sanitized body with e.g.
-  `<img src="spacer.gif">` resolves against the current page URL
-  (`/message/<id>/`), so the browser fetches `/message/spacer.gif` → the
-  message route → `get_message_details("spacer.gif")` → `HttpError 400 Invalid
-  id value`. Options: strip/rewrite relative `src`/`href`, or add a route
-  guard. Low priority.
-- **Folder count badges aren't updated in place after bulk operations**
-  (message cards are). Counts refresh on next navigation because the
-  label-details cache is invalidated.
 - **Google Advanced Protection Program (APP) is incompatible with this app**:
   APP on a consumer account blocks all unverified third-party OAuth apps from
   Gmail scopes, including our own OAuth client — in every phase; hosting on
@@ -188,9 +145,7 @@ sessions, and Jinja rendering — real regression risk in tested, working code.
   `resource.type="cloud_run_revision"
   resource.labels.service_name="gmail-read-later" "login-event"` and emails the
   owner (email notification channel, one message per 5 min). Keeps the app
-  send-free (the tripwire lives outside it, can't be suppressed by a
-  compromised session, and adds no `messages.send` code path). Managed in the
-  GCP console / via `gcloud beta monitoring policies`.
+  send-free. Managed via `gcloud beta monitoring policies`.
 - [x] **Message-render robustness** (2026-07-11,
   `bugfix/message-render-robustness`): (1) removed the internal catch-all in
   `get_message_details` that swallowed transient errors before
@@ -204,3 +159,28 @@ sessions, and Jinja rendering — real regression risk in tested, working code.
   (4) removed app-imposed table cell borders so newsletters render natively;
   (5) **JavaScript test harness** — vitest + jsdom (`npm test`), covering the
   Random nav-context save.
+- [x] **Custom domain** `readlater.rahulragunathan.com` (2026-07-12, ops): Cloud
+  Run **direct domain mapping** (free, auto-managed TLS), `readlater` CNAME →
+  `ghs.googlehosted.com` at Squarespace, `APP_BASE_URL` cut over and the new
+  `/oauth2callback` registered in the OAuth client. Also (separate project):
+  `merrygoround.rahulragunathan.com` → a Google Form via a Squarespace 302
+  forward.
+- [x] **ROADMAP-cleanup batch** (2026-07-12, `chore/roadmap-cleanup`):
+  - **#3 Per-item bulk fallback** — a 400 from one stale/invalid id no longer
+    fails the whole `batchModify`; it falls back to per-message modify via the
+    batch endpoint so valid ids still apply.
+  - **#5 Reject non-Gmail `/message/<id>`** — a route guard 404s non-hex ids
+    (relative-URL junk like `spacer.gif`) before any API call, killing the
+    stray 400s / error pages.
+  - **#2 Skip re-consent** — `prompt=consent` only when no refresh token is
+    stored; repeat sign-ins use `select_account`, and `_save_credentials`
+    preserves the stored refresh token so silent refresh keeps working.
+  - **#1 Sign out everywhere** — persisted session epoch (its own GCS
+    object/local file), stamped at login, checked by the gate; a
+    `POST /logout-all` button bumps it to invalidate every device's session.
+  - **#6 Folder count badges** — verified already handled: `renderEmailsHeader`
+    live-updates the emails-section count after bulk ops; subfolder counts
+    don't change from bulk ops on the current folder.
+  - **#7 Artifact Registry cleanup** — cleanup policy on
+    `cloud-run-source-deploy` keeps the 5 most recent images and prunes any
+    older than 30 days.
