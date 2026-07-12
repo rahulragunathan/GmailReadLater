@@ -67,6 +67,7 @@ Usage:
 """
 
 import os
+import re
 import secrets
 import threading
 from datetime import timedelta
@@ -209,6 +210,10 @@ def get_redirect_uri():
 # Endpoints reachable without an authenticated session: the OAuth flow
 # itself, logout, and static assets
 AUTH_EXEMPT_ENDPOINTS = {"authorize", "oauth2callback", "logout", "static"}
+
+# Gmail message ids are hexadecimal; used to reject junk /message/<id>
+# requests (e.g. from relative image URLs in email bodies) before any API call
+_VALID_MESSAGE_ID = re.compile(r"[0-9a-fA-F]+")
 
 
 @app.before_request
@@ -490,6 +495,13 @@ def hierarchy(label_path):
 @page_handler
 def view_message(message_id):
     logger.info(f"Viewing message: {message_id}")
+    # Relative URLs in email bodies (e.g. <img src="spacer.gif">) resolve
+    # against this page and hit /message/<junk>. Gmail message ids are hex,
+    # so reject anything else with a plain 404 — no Gmail API call, no error
+    # page, no log spam from a 400 "Invalid id value".
+    if not _VALID_MESSAGE_ID.fullmatch(message_id):
+        logger.info(f"Rejecting non-Gmail message id: {message_id}")
+        return render_template("error.html", error="Message not found."), 404
     message = gmail_manager.get_message_details(message_id)
     return render_template("message.html", message=message)
 

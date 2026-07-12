@@ -49,6 +49,23 @@ def test_hierarchy_renders_children_and_messages(fake_manager, client):
     assert "A Newsletter" in body
 
 
+def test_message_route_rejects_non_gmail_id(fake_manager, client):
+    # Relative image URLs in email bodies (e.g. <img src="spacer.gif">)
+    # resolve to /message/spacer.gif; Gmail ids are hex, so a non-hex id is
+    # rejected with a plain 404 and never reaches the Gmail API.
+    response = client.get("/message/spacer.gif")
+    assert response.status_code == 404
+    assert not any(call[0] == "get_message_details" for call in fake_manager.calls)
+
+
+def test_message_route_accepts_hex_id(fake_manager, client):
+    fake_manager.message_details = {
+        "19f1e5a424b98c43": {"id": "19f1e5a424b98c43", "subject": "Hi", "body": ""}
+    }
+    response = client.get("/message/19f1e5a424b98c43")
+    assert response.status_code == 200
+
+
 def test_message_status_api_returns_success_shape(fake_manager, client):
     response = client.get("/api/message/m1/status")
     assert response.status_code == 200

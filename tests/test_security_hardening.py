@@ -187,16 +187,18 @@ class TestNoInlineEventHandlers:
     def test_message_page_has_no_inline_handlers(
         self, app_module, fake_manager, client
     ):
+        # Use a hex id: the /message route rejects non-hex ids (junk from
+        # relative image URLs) with a 404 before rendering the page.
         fake_manager.message_details = {
-            "m1": {
-                "id": "m1",
+            "aa11bb22": {
+                "id": "aa11bb22",
                 "subject": "Hi",
                 "sender": "a@b.com",
                 "date": "today",
                 "body": "<p>hello</p>",
             }
         }
-        assert "onclick=" not in client.get("/message/m1").get_data(as_text=True)
+        assert "onclick=" not in client.get("/message/aa11bb22").get_data(as_text=True)
 
 
 class TestGenericErrorMessages:
@@ -278,6 +280,7 @@ class TestMessagePageErrorHandling:
             raise RuntimeError("transient fetch failure")
 
         monkeypatch.setattr(app_module.gmail_manager, "get_message_details", boom)
-        response = client.get("/message/m1")
+        # Hex id passes the route guard so the (failing) fetch is reached.
+        response = client.get("/message/aa11bb22")
         assert response.status_code == 500
         assert "const MESSAGE_ID = '';" not in response.get_data(as_text=True)
