@@ -4,29 +4,46 @@ Planned work, potential enhancements, and known issues. Items graduate from
 here into a branch when work starts; anything discovered mid-branch that we
 choose not to fix immediately lands here instead of getting lost.
 
+## Effort, cost & status at a glance
+
+Quick index of everything still open — level of effort, whether it needs new
+infrastructure/cost, and why it isn't being done now. Details are in the
+sections below. **Nothing here is required**; the baseline app is complete and
+deployed. The only items that touch cost are the two load-balancer-adjacent
+ones (custom domain, IAP), and both have a $0 path.
+
+| Item | LOE | New infra / cost | Status / why not now |
+|---|---|---|---|
+| **Custom domain** | Low | **Free** direct mapping (auto TLS); LB alternative ~$18/mo | **In progress** — awaiting Search Console TXT verification |
+| **IAP hardening** | Med | Free path likely; may need an external HTTPS **load balancer (~$18/mo)** if the direct Cloud-Run-IAP integration isn't GA | Optional defense-in-depth — the app-level auth gate already restricts access to the owner |
+| **Login/session audit + revocation** | Med–High | ~$0 (app code) | Optional — one OAuth token used only by Cloud Run; rotating the cookie secret already force-logs-out all devices |
+| **Skip re-consent on repeat sign-ins** | Low–Med | None ($0) | Cosmetic UX — the consent screen on new devices is a minor annoyance, not a blocker |
+| **Per-item fallback for bulk label changes** | Low–Med | None ($0) | Rare edge (a stale ID mid-session); current all-or-nothing is acceptable |
+| **Sanitize `<style>` blocks** | Med | None ($0) | Fidelity nice-to-have; needs careful XSS testing before touching the sanitizer |
+| **Relative image URLs → spurious `/message/<junk>`** | Low | None ($0) | Cosmetic log noise only |
+| **Folder count badges not live-updated** | Low–Med | None ($0) | Minor — counts are correct on next navigation |
+| **Artifact Registry cleanup** | Trivial | Saves ~cents/mo | Negligible cost; do opportunistically |
+| **Gmail push notifications** | High | Pub/Sub (free tier) | Only relevant if the Firestore sync worker is built |
+| **Offline reading (service worker)** | High | None | Rejected — iOS evicts storage / has no background sync |
+| **Advanced Protection incompatibility** | N/A | $0 | External Google constraint — can't be coded away; mitigated by manual account hardening |
+| **Firestore sync + FastAPI port** | **XL (weeks)** | Firestore + Scheduler + Pub/Sub — **~$0** on free tiers | **Deferred** — sole driver was browsing speed, which Phase 1 batching already solved; large rewrite risk for no felt benefit |
+
 ## Next up
 
-- **Custom domain** `readlater.rahulragunathan.com` (ops): map the subdomain to
-  the Cloud Run service for a memorable URL instead of the `*.run.app` hash.
-  The apex `rahulragunathan.com` is unaffected — this is just a `readlater`
-  DNS record (on Google Domains / Squarespace). Use Cloud Run **direct domain
-  mapping** (`gcloud run domain-mappings create --service gmail-read-later
-  --region us-central1 --domain readlater.rahulragunathan.com`), which is free
-  with auto-managed TLS (a global external Application Load Balancer is the
-  heavier ~$18/mo production alternative — overkill for one user). **App
-  change required:** set `APP_BASE_URL` to the new https URL and register
+- **Custom domain** `readlater.rahulragunathan.com` (ops, in progress): map the
+  subdomain to the Cloud Run service for a memorable URL instead of the
+  `*.run.app` hash. The apex `rahulragunathan.com` is unaffected — this is just
+  a `readlater` DNS record (on Google Domains / Squarespace). Use Cloud Run
+  **direct domain mapping** (`gcloud run domain-mappings create --service
+  gmail-read-later --region us-central1 --domain readlater.rahulragunathan.com`),
+  which is free with auto-managed TLS (a global external Application Load
+  Balancer is the heavier ~$18/mo production alternative — overkill for one
+  user). Prerequisite: verify domain ownership in Search Console (TXT record at
+  the DNS provider) before the mapping can be created. **App change required:**
+  set `APP_BASE_URL` to the new https URL and register
   `https://readlater.rahulragunathan.com/oauth2callback` in the OAuth client,
   then redeploy (session/OAuth are host-specific, so the redirect URI must
   match the domain used).
-- **Login-notification email — Cloud Monitoring alert** (ops; app-side done):
-  the app already writes the structured `login-event` log line on every
-  successful `/oauth2callback` (authenticated_user, IP via ProxyFix'd
-  `remote_addr`, user_agent). Remaining step: create a Cloud Monitoring
-  log-based metric/alert matching `login-event` and wire an email
-  notification channel, so the tripwire lives outside the app (can't be
-  suppressed by a compromised session) and no `messages.send` code path is
-  added. Expected cadence ~once per device per 7 days (session lifetime) plus
-  new devices / post-logout — low-noise.
 
 ## Enhancements (not scheduled)
 
@@ -164,8 +181,16 @@ sessions, and Jinja rendering — real regression risk in tested, working code.
   (`csp_nonce()` on `flask.g`); inline `<script>` blocks carry it and the five
   inline `on*=` handlers moved to delegated/`addEventListener` wiring;
   `session.clear()` on login documented + guarded as fixation defense;
-  structured `login-event` log line emitted on sign-in (feeds the pending
-  Cloud Monitoring alert).
+  structured `login-event` log line emitted on sign-in.
+- [x] **Login-notification alert** (2026-07-11, ops): the tripwire on top of
+  the `login-event` log line is live — a Cloud Monitoring **log-based alert
+  policy** ("Gmail Read Later — Login Event", severity CRITICAL) matches
+  `resource.type="cloud_run_revision"
+  resource.labels.service_name="gmail-read-later" "login-event"` and emails the
+  owner (email notification channel, one message per 5 min). Keeps the app
+  send-free (the tripwire lives outside it, can't be suppressed by a
+  compromised session, and adds no `messages.send` code path). Managed in the
+  GCP console / via `gcloud beta monitoring policies`.
 - [x] **Message-render robustness** (2026-07-11,
   `bugfix/message-render-robustness`): (1) removed the internal catch-all in
   `get_message_details` that swallowed transient errors before
