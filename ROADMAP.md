@@ -14,6 +14,7 @@ item that touches cost is IAP (which has a $0 path).
 
 | Item | LOE | New infra / cost | Status / why not now |
 |---|---|---|---|
+| **Dependabot alerts (9, npm dev deps)** | Low | None ($0) | Open — all 9 sit in the `vitest` dev tree and none ship to production (`npm audit --omit=dev` reports 0). One `vitest` major bump clears them |
 | **IAP hardening** | Med | Free path likely; may need an external HTTPS **load balancer (~$18/mo)** if the direct Cloud-Run-IAP integration isn't GA | Optional defense-in-depth — the app-level auth gate (and now epoch-based "sign out everywhere") already restrict access to the owner |
 | **Login-audit view + per-device revocation** | Med–High | ~$0 (app code) | Optional — global "sign out everywhere" already shipped; a per-device *list* + selective revocation needs a server-side session store, low value for one user |
 | **Sanitize `<style>` blocks** | Med–High | None ($0) | Deferred — bleach does **not** sanitize `<style>` element contents (verified), so this needs a hand-rolled tinycss2 stylesheet sanitizer + XSS review; re-expands the sanitizer's attack surface for a partial fidelity gain |
@@ -55,6 +56,58 @@ item that touches cost is IAP (which has a $0 path).
 - **Offline reading via service worker**: deliberately rejected for now (iOS
   has no background sync and evicts storage); revisit only if reading on a
   plane becomes a real need.
+
+## Dependency alerts (Dependabot)
+
+GitHub reports **9 open Dependabot alerts** (triaged 2026-09-04). All 9 are
+npm packages in `package-lock.json`, and every one is a transitive dev
+dependency of `vitest`, the JavaScript test harness. **None of them reaches
+production.** The Cloud Run image installs `requirements.txt` with pip and
+never runs npm, and `npm audit --omit=dev` reports 0 vulnerabilities. The
+Python dependencies have no open alerts.
+
+Installed today: `vitest` 2.1.9, `vite` 5.4.21, `esbuild` 0.21.5,
+`postcss` 8.5.16, `nanoid` 3.3.15.
+
+| # | Sev | Package (installed → fixed) | Advisory | Reachable here? |
+|---|---|---|---|---|
+| 3 | Critical | vitest 2.1.9 → 3.2.6 | [GHSA-5xrq-8626-4rwp](https://github.com/advisories/GHSA-5xrq-8626-4rwp) — Vitest UI server allows arbitrary file read and execute | **No.** Needs the UI server listening. `package.json` runs `vitest run` only and `@vitest/ui` is not installed. |
+| 4 | High | vite 5.4.21 → 6.4.3 | [GHSA-fx2h-pf6j-xcff](https://github.com/advisories/GHSA-fx2h-pf6j-xcff) — `server.fs.deny` bypass via Windows alternate paths | **No.** Windows-only, and no Vite dev server is ever started. |
+| 8 | High | nanoid 3.3.15 → 3.3.16 | [GHSA-28wg-ghj8-5hjv](https://github.com/advisories/GHSA-28wg-ghj8-5hjv) — non-secure generators loop indefinitely on negative size | **No.** Needs an attacker-controlled `size` argument inside build tooling. |
+| 10 | High | nanoid 3.3.15 → 3.3.18 | [GHSA-2v37-7h3g-55p8](https://github.com/advisories/GHSA-2v37-7h3g-55p8) — custom generators loop indefinitely when size is zero | **No.** Same reasoning as #8. |
+| 6 | High | postcss 8.5.16 → 8.5.18 | [GHSA-r28c-9q8g-f849](https://github.com/advisories/GHSA-r28c-9q8g-f849) — `sourceMappingURL` path traversal discloses arbitrary `.map` files | **No.** Nothing feeds untrusted CSS through postcss; there is no CSS build step. |
+| 9 | Medium | postcss 8.5.16 → 8.5.23 | [GHSA-fxqj-rqcc-2cmp](https://github.com/advisories/GHSA-fxqj-rqcc-2cmp) — incomplete fix of the above | **No.** Same reasoning as #6. |
+| 5 | Medium | vite 5.4.21 → 6.4.3 | [GHSA-v6wh-96g9-6wx3](https://github.com/advisories/GHSA-v6wh-96g9-6wx3) — `launch-editor` leaks NTLMv2 hashes via UNC paths | **No.** Windows-only. |
+| 2 | Medium | vite 5.4.21 → 6.4.2 | [GHSA-4w7w-66w2-5vf9](https://github.com/advisories/GHSA-4w7w-66w2-5vf9) — path traversal in optimized-deps `.map` handling | **No.** Dev-server-only; no listening dev server. |
+| 1 | Medium | esbuild 0.21.5 → 0.25.0 | [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99) — any website can query the dev server and read the response | **No.** Dev-server-only; `vitest run` transforms in-process without listening on a port. |
+
+**Verdict: no live exposure, so no urgency.** The value of fixing is a clean
+alert list, not risk reduction. Do it as a small chore branch when convenient.
+
+**Fix plan** (`chore/npm-dev-dep-alerts`, ~30 min):
+
+1. `standardize-node-envs.sh install . -- --save-dev vitest@latest` (never a
+   bare `npm install`, which replaces the `node_modules` symlink with a real
+   directory on Drive). `vitest` 5.0.0 is current and pulls `vite` 7 +
+   `esbuild` 0.25+, clearing alerts #1–#5. Node v26.8.1 satisfies its
+   `engines` (`>=26.0.0`).
+2. `npm audit fix` for the remaining transitive `nanoid` and `postcss` pins
+   (#6, #8, #9, #10). These are non-breaking.
+3. Run `npm test` and confirm the suite still passes. Migration risk is
+   minimal: one test file (`tests/js/random-nav.test.js`), one test, using
+   only the public `describe`/`it`/`expect` API and a `jsdom` environment.
+4. Confirm `npm audit` reports 0, and that the alerts close on GitHub.
+
+**Related hygiene, worth doing in the same branch:**
+
+- **Add `.github/dependabot.yml`** so npm and pip updates arrive as grouped
+  weekly PRs instead of accumulating as raw alerts. Group dev dependencies
+  into a single PR to keep the noise down.
+- **Add `node_modules`, `package.json`, and `package-lock.json` to
+  `.dockerignore`.** The image never installs npm packages, but `COPY . .`
+  currently pulls the manifests (and a dangling `node_modules` symlink) into
+  it. Excluding them keeps the JS tree provably out of production and makes
+  future alerts obviously irrelevant to the deployed artifact.
 
 ## Known Issues
 
