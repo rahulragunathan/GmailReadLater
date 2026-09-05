@@ -8,9 +8,10 @@ to the owner's Google account by the app-level auth gate.
 
 ### 1. Create a Web-application OAuth client
 
-The original OAuth client is a **Desktop** type, which cannot register
-`https://` redirect URIs. Create a Web client (same project, same consent
-screen — no re-verification needed):
+The client must be a **Web application** type. A Desktop client cannot
+register `https://` redirect URIs. If the project still has an old Desktop
+client, create a Web one in the same project against the same consent screen
+— no re-verification is needed. Setup detail: [GMAIL_SETUP.md](GMAIL_SETUP.md).
 
 1. [Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials?project=gmailreadlaterapp)
    → **Create Credentials → OAuth client ID → Web application**, name it
@@ -21,8 +22,9 @@ screen — no re-verification needed):
    - `http://127.0.0.1:5000/oauth2callback`
 3. Download the JSON and replace the local `credentials.json` with it.
 4. Delete the local `token.json` and sign in once locally
-   (`python app.py` → http://127.0.0.1:5000) — tokens are per-client, so
-   the old Desktop-client token cannot be refreshed by the new client.
+   (`.venv/bin/python app.py` → http://127.0.0.1:5000). Tokens are
+   per-client, so the old Desktop-client token cannot be refreshed by the
+   new client.
 
 ### 2. Enable APIs
 
@@ -126,9 +128,8 @@ Add that `/oauth2callback` URI in the
    standalone with the app icon.
 
 Note: each *new browser* must complete the Google sign-in once — that's
-the app login. The consent screen re-appears on each sign-in (the flow
-forces `prompt=consent` to guarantee refresh tokens); minor polish item in
-ROADMAP if it grates.
+the app login. The flow sends `prompt=select_account`, so the consent
+screen only reappears when no refresh token is stored yet.
 
 ## Redeploying after code changes
 
@@ -143,8 +144,9 @@ gcloud run deploy gmail-read-later --source . --region us-central1
 - **Auth gate**: `ALLOWED_USER_EMAIL` makes every route require a session
   signed in as the owner; the OAuth callback verifies which account was
   authorized *before* saving a token, so strangers can neither browse nor
-  poison the stored token. `/authorize`, `/oauth2callback`, and static
-  assets are the only ungated paths.
+  poison the stored token. `/authorize`, `/oauth2callback`, `/logout` and
+  static assets are the only ungated paths; `/logout` is a POST and still
+  carries CSRF protection.
 - **Token**: lives at `gs://gmailreadlaterapp-token/token.json`
   (`GcsTokenStore`); refreshed tokens are written back, so scale-to-zero
   and redeploys never force a re-login.
@@ -157,5 +159,5 @@ gcloud run deploy gmail-read-later --source . --region us-central1
 
 ## Local development (unchanged)
 
-`python app.py` — no gate (`ALLOWED_USER_EMAIL` unset), local
+`.venv/bin/python app.py` — no gate (`ALLOWED_USER_EMAIL` unset), local
 `token.json`, `http://127.0.0.1:5000` redirect URI.

@@ -2,23 +2,30 @@
 
 ## Project Overview
 
-Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) — see docs/cloud-run-deployment.md.
+Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) — see docs/CLOUD_RUN_DEPLOYMENT.md.
 
 ## Tech Stack
 
 - **Backend**: Python 3.13+ with Flask 3.x
 - **Gmail Integration**: Google API Python Client with OAuth 2.0
 - **Frontend**: Jinja2 templates, vanilla JavaScript, CSS3
-- **Environment**: venv (`python3 -m venv .venv`)
+- **Environment**: uv, with the venv at `~/Python-Envs/GmailReadLaterApp` and
+  `.venv` in the repo as a symlink to it. Never create a real `.venv`
+  directory here; a synced folder cannot carry one without churn. Build it
+  with `standardize-python-envs.sh new`.
 
 ## Quick Commands
 
 ```bash
 # Run the app
-python app.py
+.venv/bin/python app.py
 
-# Or use the startup script (creates .venv and installs deps if needed)
+# Or the start script, which checks .venv, credentials.json and .env first
 ./start_app.sh
+
+# Install or update dependencies
+uv pip install --python .venv/bin/python -r requirements.txt
+uv pip install --python .venv/bin/python -r requirements-dev.txt
 ```
 
 ## Project Structure
@@ -37,9 +44,18 @@ python app.py
 │   ├── css/style.css           # All styling
 │   └── js/message-management.js # Client-side functionality
 ├── tests/              # pytest suite (Gmail API faked at HTTP boundary)
-├── ARCHITECTURE.md     # System architecture + diagram
-├── ROADMAP.md          # Planned phases, enhancements, known issues
-└── docs/               # Documentation + diagram source
+│   └── js/             # vitest suite (jsdom)
+├── CHANGELOG.md        # Release history — the past
+└── docs/
+    ├── ARCHITECTURE.md      # System design + diagram — the present
+    ├── ROADMAP.md           # Pointer index of open work — the future
+    ├── KNOWN_ISSUES.md      # KI-nn entries, most severe first
+    ├── ENHANCEMENTS.md      # ENH-nn entries, highest priority first
+    ├── OPEN_QUESTIONS.md    # UNK-nn entries, decisions first
+    ├── GMAIL_SETUP.md       # Google Cloud project, OAuth client, labels
+    ├── CLOUD_RUN_DEPLOYMENT.md
+    ├── MOCKUPS.md           # Screen-by-screen UI reference
+    └── architecture.*       # Diagram source, render, generator
 ```
 
 ## Key Files
@@ -102,6 +118,11 @@ Multi-level TTL-based caching via `CacheStore` class in `gmail_manager.py`:
 - `_summary_cache` - Message summaries (metadata only, no body)
 - `_label_details_cache` - Label counts (messagesTotal, messagesUnread)
 
+`_labels_cache` and `_label_map_cache` hold the label list itself. They have no
+TTL and nothing clears them, so a label created or renamed in Gmail stays
+invisible until the process restarts — see
+[docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#ki-08).
+
 Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True)` after any email modification. Single-message operations handle this via the `_modify_message()` wrapper; bulk operations (`bulk_modify()`, `bulk_delete_messages()`) invalidate per-message caches and clear label counts **once** after the whole operation.
 
 ### Gmail API Batching
@@ -158,7 +179,9 @@ npm test                # JavaScript (vitest + jsdom); npm install first
 - The Gmail API is faked at the HTTP boundary (`HttpMockSequence` + static discovery in `tests/conftest.py`), so tests exercise the real client-library code paths with no network access.
 - Flask route tests inject `FakeGmailManager` (see `tests/conftest.py`); CSRF is disabled in test config.
 - **JS tests** (`tests/js/`, `vitest.config.js`): `message-management.js` is a classic IIFE script (no ES exports), so tests load it via `readFileSync` + `new Function` into a jsdom DOM and drive the public `initializeMessageManagement()` API. `node_modules/` is gitignored; `package.json` pins vitest + jsdom.
-- Dev dependencies: `pip install -r requirements-dev.txt` (Python); `npm install` (JS).
+- Dev dependencies: `uv pip install --python .venv/bin/python -r requirements-dev.txt`
+  (Python); `standardize-node-envs.sh install` (JS — never a bare `npm install`,
+  which replaces the `node_modules` symlink with a real directory).
 
 Manual browser verification at http://127.0.0.1:5000 remains the end-to-end check before each phase is committed.
 
@@ -182,3 +205,103 @@ Manual browser verification at http://127.0.0.1:5000 remains the end-to-end chec
 ### Modifying email counts display
 - Counts come from `_get_label_details_many()` in `gmail_manager.py` (batched, cached)
 - Hierarchy view renders counts in `templates/hierarchy.html`
+
+## Repository Conventions
+
+- **Default branch**: `main`, unprotected. A phase lands by local merge
+  (phase-workflow path A), then a `v<version>` tag. The repo allows merge,
+  squash and rebase, and does not auto-delete branches.
+- **Docs by tense**: `CHANGELOG.md` is the past, `README.md` /
+  `docs/ARCHITECTURE.md` / this file are the present, and
+  `docs/ROADMAP.md` with `KNOWN_ISSUES.md`, `ENHANCEMENTS.md` and
+  `OPEN_QUESTIONS.md` are the future. A fact lives in exactly one of them.
+- **Root holds** `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `LICENSE`. Every
+  other doc lives in `docs/`, named in `ALL_CAPS.md`.
+- **Security items are rated at least High.** Anything touching the sanitizer,
+  the OAuth flow, the session or auth gate, the token store, or information
+  disclosure gets `High` in `docs/KNOWN_ISSUES.md` or `docs/ENHANCEMENTS.md`,
+  whatever its blast radius looks like in isolation. `docs/OPEN_QUESTIONS.md`
+  has no severity axis, so a security question is marked `**Security**` on its
+  `Kind` line and sorts ahead of the others. Rate by this floor when filing,
+  not afterwards.
+
+## External Constraints
+
+- **The Google account must stay out of the Advanced Protection Program.**
+  APP blocks unverified third-party OAuth clients from Gmail scopes, this one
+  included, in every environment. Cloud Run hosting does not change that, and
+  toggling APP around a refresh does not work: enrolment blocks access
+  immediately. Manual hardening steps are in
+  [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md).
+- **The OAuth consent screen must be published "In production."** Left in
+  "Testing", Google expires refresh tokens after 7 days and the app demands a
+  weekly re-login. The app stays unverified either way, which is fine for
+  personal use.
+
+## Decisions Taken and Not Taken
+
+Ideas considered and set aside. Recorded so they are not re-litigated. None of
+these is planned work; open work lives in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+### Firestore sync worker and a FastAPI port — deferred (2026-07-07)
+
+Was going to be "Phase 3": a Firestore metadata store with an incremental sync
+worker (Gmail `history.list` + Cloud Scheduler), sanitized bodies prefetched
+into Firestore, write-through on mutations, and a FastAPI rewrite of the web
+layer. The sole driver was making browsing instant, and batching plus
+pagination already made the app fast enough for daily use.
+
+The FastAPI port does not stand on its own either. Async I/O helps little
+because gunicorn threads already handle the concurrency and the Gmail client
+is synchronous, so an async port would wrap blocking calls in threadpools
+anyway. Pydantic validation is nicer than the hand-rolled validators, but they
+work. Dependency injection replacing module globals is a real but cosmetic
+gain. Auto-generated `/docs` is worth nothing with no external API consumers.
+Against that sits a full rewrite of every route, the auth gate, CSRF, sessions
+and Jinja rendering — real regression risk in tested, working code.
+
+Reconsider only if the sync worker is built (the routes get rewritten anyway)
+or the app grows a real API surface.
+
+### Gmail push notifications — not applicable
+
+Gmail `watch` + Pub/Sub would cut the staleness of out-of-band changes from
+minutes to seconds, but only if the Firestore sync worker exists. With direct
+API reads there is nothing to push to.
+
+### Offline reading via a service worker — rejected
+
+iOS has no background sync and evicts storage from web apps, so the offline
+cache would be empty exactly when it is needed. Revisit only if reading
+offline becomes a real need on a platform that supports it.
+
+### Identity-Aware Proxy in front of Cloud Run — not taken
+
+IAP would stop unauthenticated traffic before it reaches the app. The
+app-level auth gate, the login alert and "Sign Out All Devices" already
+restrict access to the owner, and the direct Cloud Run integration may still
+need an external HTTPS load balancer at roughly $18/month. The defense in
+depth does not pay for that.
+
+### Login-audit view and per-device revocation — not taken
+
+The global tripwire and kill-switch are done: every sign-in emits a
+`login-event` line that triggers an email alert, and "Sign Out All Devices"
+bumps a persisted session epoch that invalidates every session. What is left
+is finer-grained — an in-app recent-sign-ins view, and revoking one device
+rather than all. Per-device revocation needs a server-side session store,
+because stateless signed-cookie sessions cannot be revoked individually. Low
+value for one user.
+
+### Sanitizing `<style>` blocks with a tinycss2 stylesheet sanitizer — rejected
+
+bleach does not sanitize the contents of a `<style>` element: allowing the tag
+passes raw CSS through, and `position:fixed`, `@import url(...)` and
+`expression(...)` all survive. Recovering class-based newsletter layout that
+way would need a hand-rolled tinycss2 sanitizer — parse the rules, filter
+declarations against bleach's property allowlist, recurse into `@media`, drop
+`@import`, `@font-face` and `url(...)` — which re-expands the sanitizer's
+attack surface for a partial fidelity gain. The chosen approach instead
+isolates email CSS behind a sandboxed `srcdoc` iframe, where the browser's own
+document boundary does the containment. See
+[docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).

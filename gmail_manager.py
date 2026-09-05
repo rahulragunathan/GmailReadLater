@@ -503,7 +503,7 @@ class GmailManager:
         max_retries: Maximum retry attempts for failed API calls
 
     Internal Caches:
-        _labels_cache: All labels (no TTL, cleared on label changes)
+        _labels_cache: All labels (no TTL, and nothing clears it — see KI-08)
         _label_map_cache: Label ID to name mapping
         _message_cache: Full message details (TTL-based)
         _summary_cache: Message summaries without body (TTL-based)

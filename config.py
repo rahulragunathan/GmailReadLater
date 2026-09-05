@@ -5,15 +5,35 @@ This module centralizes all configuration settings and environment variables
 for the Gmail Read Later application. It provides a single source of truth
 for configuration values that are used across multiple modules.
 
-Environment Variables:
-    FLASK_SECRET_KEY: Secret key for Flask session management
-    FLASK_DEBUG: Enable/disable Flask debug mode
-    MEDIA_ARCHIVE_LABEL: Name of the Gmail label for media archive
-    READ_LATER_LABEL: Name of the Gmail label for read later items
-    APP_LOG_LEVEL: Logging level (DEBUG, INFO, WARNING, ERROR)
-    GMAIL_API_TIMEOUT: Timeout in seconds for Gmail API requests
-    GMAIL_MAX_RETRIES: Maximum number of retry attempts for failed API calls
-    GMAIL_CACHE_TTL: Cache time-to-live in seconds
+Environment Variables (local `.env`):
+    FLASK_SECRET_KEY: Secret key for Flask session management. Required
+        unless FLASK_DEBUG is on and ALLOWED_USER_EMAIL is unset.
+    FLASK_DEBUG: Enable/disable Flask debug mode (default False)
+    MEDIA_ARCHIVE_LABEL: Gmail label for the hierarchical archive
+        (default "Media Archive")
+    READ_LATER_LABEL: Gmail label for the reading list (default "Read Later")
+    APP_LOG_LEVEL: Logging level (default INFO)
+    MESSAGES_PER_PAGE: Messages rendered per pagination chunk (default 100)
+    GMAIL_API_TIMEOUT: Socket timeout in seconds per Gmail request
+        (default 60)
+    GMAIL_MAX_RETRIES: Retry attempts for failed API calls (default 5)
+    GMAIL_CACHE_TTL: Cache time-to-live in seconds (default 900)
+
+Environment Variables (deployment only — set on Cloud Run, not in `.env`):
+    ALLOWED_USER_EMAIL: Enables the app-level auth gate. When set, every
+        route requires a session authenticated as this Google account.
+    APP_BASE_URL: Public base URL. Drives the OAuth redirect URI instead of
+        the request host.
+    HOST: Bind address for the dev server ("0.0.0.0" in containers;
+        default "127.0.0.1")
+    PORT: Listen port (default 5000)
+    SECURE_COOKIES: Marks the session cookie Secure (default False)
+    CREDENTIALS_FILE: Path to the OAuth client JSON, a Secret Manager mount
+        when deployed (default "credentials.json")
+    TOKEN_FILE: Path to the local token file (default "token.json"); ignored
+        when TOKEN_GCS_BUCKET is set
+    TOKEN_GCS_BUCKET: Switches token storage from a local file to a GCS
+        object in this bucket
 """
 
 import os

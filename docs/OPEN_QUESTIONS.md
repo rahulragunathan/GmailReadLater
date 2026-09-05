@@ -1,0 +1,221 @@
+# Open Questions
+
+Things not yet settled, decisions first. [ROADMAP.md](ROADMAP.md) carries the
+one-line index; this file carries the reasoning.
+
+These are not work items. Each is a decision waiting to be made, a gap in what
+the tests prove, or a risk knowingly carried. An entry that turns out to
+describe defined wrong behavior with a known fix is a bug — move it to
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+Each entry has a stable ID. When one is settled it leaves this file: into the
+code plus a CHANGELOG entry if it changed anything, into KNOWN_ISSUES or
+ENHANCEMENTS if it became work, or into "Decisions taken and not taken" in
+[CLAUDE.md](../CLAUDE.md) if the answer was to do nothing. IDs are never
+reused.
+
+## Kind
+
+| Kind | Means |
+|------|-------|
+| **Decision** | The code does something defensible, but nobody has chosen whether it is right. Asks for an answer. |
+| **Verification** | The behavior is probably correct and nothing proves it. Asks for a test, or a deliberate acceptance. |
+| **Risk** | Known, understood, accepted for now. Asks for nothing until circumstances change. |
+
+Kind is not a severity, so the "security is at least High" floor that
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md) and [ENHANCEMENTS.md](ENHANCEMENTS.md) apply
+has nothing to attach to here. Instead, a security-related question is marked
+**Security** on its `Kind` line, and those are settled before the others.
+
+IDs are never reused, so a gap in the numbering means a question was answered
+and removed. UNK-02 asked whether the repository should carry a licence; it was
+settled by adding an MIT `LICENSE`, and the record is in
+[CHANGELOG.md](../CHANGELOG.md).
+
+---
+
+<a id="unk-01"></a>
+## UNK-01 — Should the list controls act on the whole label, or on what is loaded?
+
+**Kind:** Decision
+**Where:** [static/js/message-management.js:192-353](../static/js/message-management.js#L192-L353), [static/js/message-management.js:570-808](../static/js/message-management.js#L570-L808)
+**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
+
+Random, Select All, sort, group-by-sender and the sender filter all operate on
+the DOM. For a label with more than `MESSAGES_PER_PAGE` messages, that is the
+first 100 cards plus whatever infinite scroll has appended — not the label.
+Meanwhile the header shows the label-wide total from `get_label_counts()`, so
+a subset operation looks label-wide.
+
+Random makes the mismatch clearest. The handler prefers rendered cards and only
+falls back to a `messageIds` array:
+
+```javascript
+                const messageCards = document.querySelectorAll('.message-card:not(.filtered-out)');
+                if (messageCards.length > 0) {
+                    ...
+                } else if (messageIds.length > 0) {
+```
+
+`templates/hierarchy.html` never passes `messageIds`, so it defaults to `[]`
+and that branch is unreachable. "Random" in a 1,000-message folder therefore
+picks from the 100 most recent.
+
+There are two coherent answers and the code currently sits between them.
+Client-side operation on the loaded page is honest and cheap, but the labels
+have to say so — "Sort loaded", "Select all loaded (100)". Label-wide operation
+is what the words already promise, and it needs server-backed endpoints: a
+random-id endpoint, server-side sorting, and a way to select a label rather
+than a list of ids.
+
+**What settles it:** decide which of the two the app is for. If it is the
+loaded page, relabel the controls and delete the dead `messageIds` parameter.
+If it is the label, that is real work and becomes an `ENH-nn`. Related:
+[KI-11](KNOWN_ISSUES.md#ki-11) is what happens today when Select All meets the
+server's 100-id cap.
+
+---
+
+<a id="unk-04"></a>
+## UNK-04 — Is the credential refresh actually serialized?
+
+**Kind:** Verification · **Security**
+**Where:** [tests/test_gmail_auth.py:333-343](../tests/test_gmail_auth.py#L333-L343), [gmail_auth.py:266-284](../gmail_auth.py#L266-L284)
+**Source:** gpt-5.6-sol — repo review, workflow adoption
+
+The test named for it asserts one thing, and that thing is trivially true:
+
+```python
+    def test_wrapped_refresh_is_serialized(self, tmp_path):
+        ...
+        auth._wrap_credentials_refresh(creds)
+        # The wrapper exposes the lock it serializes on
+        assert auth._refresh_lock.locked() is False
+```
+
+It never starts two refreshes, so it cannot observe mutual exclusion. It would
+pass if `_wrap_credentials_refresh` stopped using the lock entirely, as long as
+the attribute still existed. The name claims coverage the body does not
+provide, which is worse than no test: it makes the area look checked.
+
+Lock-serialized refresh is one of the things
+[CLAUDE.md](../CLAUDE.md) lists under thread safety, and it runs under gunicorn
+with eight threads.
+
+**What settles it:** two threads coordinated with a barrier, asserting the
+critical sections never overlap — for instance by recording entry and exit
+timestamps in the wrapped refresh and checking the intervals are disjoint.
+While there, cover the refresh-versus-callback interleaving that
+[KI-13](KNOWN_ISSUES.md#ki-13) describes; writing that test is the natural
+first step of fixing it.
+
+---
+
+<a id="unk-05"></a>
+## UNK-05 — Is CSRF protection actually enforced?
+
+**Kind:** Verification · **Security**
+**Where:** [tests/conftest.py:170-177](../tests/conftest.py#L170-L177)
+**Source:** gpt-5.6-sol — repo review, workflow adoption
+
+Every Flask test runs with `WTF_CSRF_ENABLED` off, which is the right default
+for testing route logic. The consequence is that no test proves the production
+configuration rejects anything: not a POST with no token, not one with an
+invalid token, on any of the mutation endpoints, `/logout`, or `/logout-all`.
+
+CSRF protection is listed in [CLAUDE.md](../CLAUDE.md) and in
+[ARCHITECTURE.md](ARCHITECTURE.md) as a security property of the app. Nothing
+currently prevents a change from removing it silently — an endpoint added
+without the decorator, or a `csrf.exempt` added for convenience.
+
+**What settles it:** a second client fixture with CSRF enabled, and a handful
+of tests asserting rejection without a token and acceptance with one — one
+JSON endpoint and one form POST is enough to cover both shapes. It is a small
+amount of work for a property that is otherwise entirely unverified.
+
+---
+
+<a id="unk-03"></a>
+## UNK-03 — What does the JavaScript suite actually prove?
+
+**Kind:** Verification
+**Where:** [tests/js/random-nav.test.js](../tests/js/random-nav.test.js), [static/js/message-management.js](../static/js/message-management.js)
+**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
+
+One test, covering the Random navigation context. Everything else on the client
+is untested, and the client is where several of the misleading states in
+KNOWN_ISSUES become visible:
+
+- `applyBulkResultToDom` — removes nodes and recalculates the unread delta in
+  place after a bulk action, including partial failures.
+- The `IntersectionObserver` that drives infinite scroll: appending a chunk,
+  the end-of-list case, and what happens when the fragment request fails.
+- Selection past 100 ids ([KI-11](KNOWN_ISSUES.md#ki-11)).
+- The sender filter and grouping rebuild.
+- Message-page behavior: status-call failure, auto-mark timing, navigation
+  after a delete that failed.
+
+All of it is markup-coupled, so it drifts silently the moment a class name or a
+template changes. The harness itself is fine — `readFileSync` plus `new
+Function` into a jsdom DOM, driving the public `initializeMessageManagement()`
+API — there is just almost nothing in it.
+
+**What settles it:** a jsdom test per public interaction, `fetch` faked at the
+boundary. Message-page logic sits inline in `templates/message.html` today and
+would need extracting into a static module before it can be tested at all;
+that extraction is the first step and worth doing on its own.
+
+---
+
+<a id="unk-06"></a>
+## UNK-06 — How would the iframe isolation be proved once ENH-01 lands?
+
+**Kind:** Verification
+**Where:** [ENHANCEMENTS.md#enh-01](ENHANCEMENTS.md#enh-01)
+**Source:** Fable 5.1 sanity-check review, 2026-09-02
+
+[ENH-01](ENHANCEMENTS.md#enh-01) moves the whole security argument for email
+CSS from the sanitizer to the browser's document boundary. Once it lands, the
+invariant that matters is not "this string was sanitized" but "this document
+cannot reach the parent" — no script execution, no top-level navigation, no
+access to the parent DOM or the app's stylesheet, links opening in a new tab.
+
+pytest cannot see any of that. It can assert what `sanitize_html` returns and
+what the template renders, which after ENH-01 is the less interesting half. A
+browser-level test with Playwright could assert the rest, at the cost of a new
+dependency, a browser download, and a slower suite for one test file.
+
+**What settles it:** either accept manual verification as the bar — the
+checklist is short and the rendering path changes rarely — or add Playwright
+when the rendering path next churns. Revisit if a second change to the message
+rendering path is needed; one change verified by hand is reasonable, a pattern
+of them is not.
+
+---
+
+<a id="unk-07"></a>
+## UNK-07 — An unclosed `<style>` swallows the rest of the message
+
+**Kind:** Risk
+**Where:** [gmail_manager.py:201-229](../gmail_manager.py#L201-L229)
+**Source:** Fable 5.1 sanity-check review, 2026-09-02
+
+Once [ENH-01](ENHANCEMENTS.md#enh-01) allows `<style>` through, an email whose
+`<style>` block is never closed takes the rest of the body with it as CSS text:
+
+```
+sanitize_html('<style>a{color:red}<p>Hello world</p>')
+-> '<style>a{color:red}<p>Hello world</p></style>'
+```
+
+The message renders as an empty body. This is html5lib's rawtext handling and
+it is what browsers do with an unclosed `<style>` too, so a message that breaks
+here breaks the same way in Gmail's own client.
+
+Fidelity only, never security: rawtext ends at the first literal `</style>`,
+which is exactly why the verbatim emission in ENH-01 is safe.
+
+**What settles it:** nothing, unless a real newsletter hits it. Then the fix is
+to close unterminated `<style>` elements before sanitizing, and the cost is
+one more transformation ahead of the sanitizer, which is the kind of thing that
+introduced a bypass on this feature before. Not worth doing pre-emptively.
