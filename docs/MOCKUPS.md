@@ -379,7 +379,7 @@ The app is fully responsive:
 **State Management:**
 - Read/unread visual indicators
 - Selection state preserved
-- Sort/group preferences in URL
+- Sort/group preferences kept in sessionStorage, per label
 - Toggle button states
 
 ---
@@ -399,10 +399,9 @@ The app is fully responsive:
 
 ## Performance Features
 
-- Label caching per request
-- Lazy loading of email bodies
-- Efficient bulk operations
-- Minimal API calls
-- Fast client-side sorting/filtering
-- Smooth animations
-- Optimized asset loading
+- TTL caching of labels, message summaries, and message bodies
+- Batched Gmail reads: many messages per HTTP round-trip
+- Lazy loading of the message list on scroll
+- Bulk label changes in one `batchModify` call
+- Client-side sorting, grouping, and filtering, with no round-trip
+- In-place DOM updates after bulk actions, instead of a page reload

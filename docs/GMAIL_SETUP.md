@@ -1,83 +1,79 @@
-# Gmail API Setup Guide
+# Gmail API Setup
 
-This guide walks you through setting up Gmail API credentials for the Gmail Read Later App.
+How to create the Google Cloud project, OAuth client, and Gmail labels the
+app needs.
 
-## Step 1: Create a Google Cloud Project
+## 1. Create a Google Cloud project
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Sign in with your Google Account
-3. Click "Select a project" at the top
-4. Click "New Project"
-5. Enter a project name (e.g., "Gmail Read Later")
-6. Click "Create"
+1. Open the [Google Cloud Console](https://console.cloud.google.com/).
+2. Click "Select a project" → "New Project".
+3. Name it, for example "Gmail Read Later", and click "Create".
 
-## Step 2: Enable Gmail API
+## 2. Enable the Gmail API
 
-1. Make sure your new project is selected
-2. In the left sidebar, click "APIs & Services" > "Library"
-3. Search for "Gmail API"
-4. Click on "Gmail API" in the results
-5. Click the "Enable" button
+1. Select the project.
+2. APIs & Services → Library.
+3. Search for "Gmail API", open it, and click "Enable".
 
-## Step 3: Configure OAuth Consent Screen
+## 3. Configure the OAuth consent screen
 
-1. Go to "APIs & Services" > "OAuth consent screen"
-2. Select "External" as the user type
-3. Click "Create"
-4. Fill in the required fields:
-   - **App name**: Gmail Read Later App
-   - **User support email**: Your email address
-   - **Developer contact email**: Your email address
-5. Click "Save and Continue"
-6. On the "Scopes" page, click "Save and Continue" (we'll add scopes in code)
-7. On the "Test users" page, add your Gmail address
-8. Click "Save and Continue"
-9. Review and click "Back to Dashboard"
+1. APIs & Services → OAuth consent screen.
+2. Choose **External** as the user type and click "Create".
+3. Fill in the app name, your support email, and your developer contact
+   email.
+4. Leave the Scopes page empty. The app requests its scope in code.
+5. Add your own Gmail address as a test user.
+6. Save and return to the dashboard.
 
-## Step 4: Create OAuth 2.0 Credentials
+**Publish the consent screen to production.** Click "Publish app". The app
+stays unverified, which is fine for personal use, but publishing changes how
+long the refresh token lives:
 
-1. Go to "APIs & Services" > "Credentials"
-2. Click "Create Credentials" at the top
-3. Select "OAuth client ID"
-4. Choose "Desktop app" as the Application type
-5. Name it "Gmail Read Later Desktop Client"
-6. Click "Create"
-7. A dialog will show your credentials - click "OK"
+| Consent screen state | Refresh token |
+|----------------------|---------------|
+| Testing | Expires after 7 days, forcing a weekly re-login |
+| In production | Does not expire on a schedule |
 
-## Step 5: Download Credentials
+A refresh token is still revoked by an account password change, six months of
+disuse, manual revocation at
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions),
+or enrolling in Advanced Protection.
 
-1. In the "Credentials" page, find your newly created OAuth 2.0 Client ID
-2. Click the download icon (⬇) on the right side
-3. Save the file as `credentials.json`
-4. Move `credentials.json` to your project root directory:
-   ```
-   GmailReadLaterApp/credentials.json
-   ```
+## 4. Create the OAuth client
 
-## Step 6: Set Up Gmail Labels
+The app uses the **web** OAuth flow with a redirect URI, so the client must be
+a **Web application** client. A Desktop client cannot register an `https://`
+redirect URI and produces `redirect_uri_mismatch`.
 
-The app supports two browsing modes. Set up labels based on how you want to use it:
+1. APIs & Services → Credentials.
+2. Create Credentials → OAuth client ID → **Web application**.
+3. Name it, for example "Gmail Read Later (web)".
+4. Add these authorized redirect URIs:
+   - `http://localhost:5000/oauth2callback`
+   - `http://127.0.0.1:5000/oauth2callback`
+   - the deployed URL plus `/oauth2callback`, once it exists — see
+     [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md)
+5. Click "Create", then download the JSON.
+6. Save it as `credentials.json` in the project root.
 
-### Option A: Read Later (Simple Bookmarking)
+Tokens are per-client. If you replace the client, delete `token.json` and
+sign in again; the old token cannot be refreshed by the new client.
 
-Create a single label for bookmarking emails:
+## 5. Create the Gmail labels
 
-1. Open Gmail
-2. In the left sidebar, scroll down and click "Create new label"
-3. Name it "Read Later"
-4. Click "Create"
+The app reads two label trees, named by `MEDIA_ARCHIVE_LABEL` and
+`READ_LATER_LABEL` in `.env`.
 
-Apply this label to any email you want to read later. The app shows all emails with this label in a flat list.
+### Read Later — flat bookmarking
 
-### Option B: Media Archive (Hierarchical Organization)
+In Gmail's sidebar, click "Create new label" and name it "Read Later". Apply
+it to anything you want to come back to. The app lists these in one flat view.
 
-Create a nested label structure for organized browsing:
+### Media Archive — hierarchical
 
-1. Create the parent label "Media Archive"
-2. Create child labels using the format "Media Archive/Category"
-3. Create deeper levels like "Media Archive/Category/Subcategory"
+Create a parent label, then children using `Parent/Child` naming. Nesting has
+no depth limit:
 
-Example structure:
 ```
 Media Archive
 ├── Media Archive/Tech
@@ -89,73 +85,72 @@ Media Archive
 └── Media Archive/Entertainment
 ```
 
-### Applying labels automatically:
+### Label incoming mail automatically
 
-Set up Gmail filters to automatically label incoming emails:
+1. In Gmail, enter search criteria such as `from:newsletter@example.com`.
+2. Open the search options and click "Create filter".
+3. Check "Apply the label" and pick your label.
+4. Optionally apply the filter to existing conversations.
 
-1. In Gmail, click the search box and enter criteria (e.g., `from:newsletter@example.com`)
-2. Click the down arrow in the search box
-3. Click "Create filter"
-4. Check "Apply the label" and select your label
-5. Optionally check "Also apply filter to matching conversations"
-6. Click "Create filter"
+## 6. First sign-in
 
-## Step 7: First Run
+Start the app and open <http://127.0.0.1:5000>. It redirects you to Google:
 
-When you first run the app:
+1. Sign in to your Google account.
+2. Google warns that the app is not verified. Click **Advanced** → **Go to
+   Gmail Read Later App (unsafe)**.
+3. Review the `gmail.modify` scope: read messages, change labels, and move
+   messages to Trash. It cannot delete permanently.
+4. Click "Continue". You land back on the app's home page.
 
-```bash
-python app.py
-```
+The token is written to `token.json` and refreshed automatically. You only
+sign in again if you delete that file, revoke access, or sign out.
 
-1. Your browser will automatically open
-2. Sign in to your Google Account
-3. You'll see a warning "Google hasn't verified this app"
-   - Click "Advanced"
-   - Click "Go to Gmail Read Later App (unsafe)"
-   - This warning appears because the app is in testing mode and only for your personal use
-4. Review the permissions:
-   - The app requests `gmail.modify` scope which allows reading emails, modifying labels, and moving emails to trash
-5. Click "Continue"
-6. You should see "The authentication flow has completed"
-7. Close the browser tab and return to the app
+## Account hardening
 
-The app will create a `token.json` file that stores your authentication. You won't need to sign in again unless you delete this file.
+**Do not enrol this Google account in the Advanced Protection Program.** APP
+blocks every unverified third-party OAuth app from Gmail scopes, including
+this one, in every environment. Hosting on Cloud Run does not change the
+client's unverified status, and toggling APP around a token refresh does not
+help: enrolment blocks access immediately, so the app is broken for as long as
+APP is on.
+
+Get most of APP's phishing protection without the blocking:
+
+1. Register at least two hardware security keys or passkeys at
+   [myaccount.google.com/security](https://myaccount.google.com/security). Two,
+   so losing one does not lock you out.
+2. Remove the weaker second factors — SMS and authenticator codes — so keys
+   and passkeys are the only ones left.
+3. Keep the recovery phone and email current and minimal. That is the residual
+   attack surface APP would have closed.
+4. Prune [myaccount.google.com/permissions](https://myaccount.google.com/permissions)
+   from time to time.
 
 ## Troubleshooting
 
-### "Access blocked: This app's request is invalid"
+**"Access blocked: This app's request is invalid"** — the consent screen is
+incomplete. Check that the user type is External, every required field is
+filled, and your address is a test user (or the app is published).
 
-Your OAuth consent screen might not be configured correctly. Make sure you:
-- Added your email as a test user
-- Selected "External" user type
-- Filled in all required fields
+**`redirect_uri_mismatch`** — the client is a Desktop client, or the callback
+URL is not in its authorized redirect URIs. The URI must match exactly,
+including scheme, host, and port.
 
-### "The app is in testing mode"
+**Weekly re-login** — the consent screen is still in Testing. Publish it to
+production (step 3).
 
-This is normal for personal projects. You can:
-- Keep it in testing mode (works fine for personal use)
-- Or publish the app (not necessary unless sharing with others)
+## Keeping the credentials safe
 
-### "redirect_uri_mismatch"
+- `credentials.json` holds your OAuth client secret. `token.json` holds a
+  refresh token that grants access to your mailbox. Never share either.
+- Both are git-ignored. Never commit them.
+- The deployed copies live in Secret Manager and a private GCS bucket, not in
+  the image. See [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
 
-Make sure you selected "Desktop app" as the application type, not "Web application".
+## Revoking access
 
-## Security Best Practices
+1. Go to [Google Account permissions](https://myaccount.google.com/permissions).
+2. Find the app and remove its access.
 
-1. **Never share your `credentials.json` file** - It contains your OAuth client secret
-2. **Never share your `token.json` file** - It contains your access token
-3. **Never commit these files to Git** - They're already in `.gitignore`
-4. **Only use this on your personal computer** - Don't deploy to a server
-5. **Keep your app in testing mode** - No need to verify for personal use
-
-## Revoking Access
-
-If you want to revoke the app's access to your Gmail:
-
-1. Go to [Google Account Security](https://myaccount.google.com/security)
-2. Scroll to "Third-party apps with account access"
-3. Find "Gmail Read Later App"
-4. Click "Remove Access"
-
-To use the app again, delete `token.json` and re-authenticate.
+To use the app again, delete `token.json` and sign in.

@@ -1,0 +1,145 @@
+# Changelog
+
+All notable changes to this project are recorded here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.1] - 2026-09-04 — Workflow adoption
+
+### Added
+
+- `CHANGELOG.md`, with the baseline release below reconstructed from the old
+  ROADMAP's "Completed" ledger.
+- `docs/KNOWN_ISSUES.md`, `docs/ENHANCEMENTS.md` and `docs/OPEN_QUESTIONS.md`,
+  seeded from the first external review of the repository (Codex `gpt-5.6-sol`
+  and Gemini `gemini-3.1-pro-high`): 21 known issues, 5 enhancements, 7 open
+  questions, each rated and detailed enough to start from cold.
+- "Repository Conventions", "External Constraints" and "Decisions Taken and Not
+  Taken" sections in `CLAUDE.md`, recording the default branch and landing
+  path, the Advanced Protection and consent-screen constraints, and the six
+  ideas that were considered and set aside.
+- `LICENSE` — MIT. This settles UNK-02, which asked whether the repository
+  should carry one; without a licence file the default was all rights
+  reserved, which did not match the README.
+- A standing rule that security-related items are rated at least High,
+  recorded in `CLAUDE.md` and in the rating tables of `docs/KNOWN_ISSUES.md`
+  and `docs/ENHANCEMENTS.md`. Applying it moved KI-05, KI-06, KI-12, KI-13,
+  KI-14, KI-15, KI-18 and KI-21 from Medium or Low to High, and ENH-02, ENH-03
+  and ENH-04 to High priority.
+
+### Changed
+
+- Moved `ROADMAP.md` and `ARCHITECTURE.md` into `docs/`, leaving `README.md`,
+  `CLAUDE.md`, `CHANGELOG.md` and `LICENSE` at the root, and fixed every
+  inbound link.
+- Renamed `docs/cloud-run-deployment.md` to `docs/CLOUD_RUN_DEPLOYMENT.md`, so
+  every doc under `docs/` now follows the `ALL_CAPS.md` convention.
+- Rewrote `docs/ROADMAP.md` as a pointer index over the three supporting files.
+- Rewrote `README.md` and `docs/GMAIL_SETUP.md` against
+  the code as it stands: the OAuth client must be a **Web application** client
+  because the app uses the redirect flow, the consent screen must be published
+  to production or refresh tokens expire weekly, and the environment is uv plus
+  a `~/Python-Envs` symlink rather than `python3 -m venv`.
+- `start_app.sh` now refuses to run rather than creating a real `.venv`
+  directory inside the Drive-synced repository, and points at
+  `standardize-python-envs.sh`.
+- Expanded the `config.py` module docstring to cover all 17 environment
+  variables it reads, split into local and deployment-only.
+
+### Removed
+
+- `docs/QUICKSTART.md`. Its setup steps duplicated the rewritten README almost
+  line for line, and its verification checklist moved into README's Usage
+  section. One fact, one place.
+- `docs/FABLE5.1_SANITY_CHECK_REVIEW.md`. Its findings became the roadmap
+  files, its rejected approaches became CLAUDE.md's "Decisions taken and not
+  taken", and its plan for the `<style>` work became ENH-01 in full.
+
+### Fixed
+
+- Documentation that contradicted the code: `./start.sh` (the script is
+  `start_app.sh`), a `logs/` directory that is never created, a
+  `GET /label/<label_name>` route that does not exist, "labels are cached per
+  request" when the label cache is process-wide and never expires, "the
+  consent screen re-appears on each sign-in" when the flow sends
+  `prompt=select_account`, an exempt-endpoint list omitting `/logout`,
+  Python 3.8 as the supported version, and advice never to deploy the app to a
+  server in a repository that documents its Cloud Run deployment.
+
+## [1.0.0] - 2026-07-12 — Baseline
+
+The state of the app when it entered the phase workflow: a working
+single-user Gmail reader, deployed to Cloud Run on a custom domain, with a
+batched Gmail transport, an app-level auth gate and a login tripwire.
+
+### Added
+
+- Hierarchical label browsing (`Media Archive`) and a flat `Read Later`
+  list, with breadcrumbs, sorting, sender grouping, multi-select and bulk
+  actions.
+- Message view with sanitized HTML rendering, auto-mark-as-read, read/unread
+  and Read Later toggles, and trash.
+- Random email picker. Opening a message from Random saves the navigation
+  context so Back returns to the folder it came from.
+- Batched Gmail transport: message summaries and label counts fetch through
+  the Gmail batch HTTP endpoint in chunks of `BATCH_CHUNK_SIZE` (10); bulk
+  label changes use the native `batchModify`; bulk trash sends individual
+  `trash()` calls through the batch endpoint.
+- TTL caching (`CacheStore`) for message details, summaries and label counts,
+  invalidated after every modification.
+- Lazy loading: hierarchy views render the first `MESSAGES_PER_PAGE` messages
+  and fetch the rest on scroll.
+- Cloud Run deployment: gunicorn container, `APP_BASE_URL`-driven OAuth
+  redirect, OAuth token in GCS (`GcsTokenStore`), `credentials.json` and
+  `FLASK_SECRET_KEY` from Secret Manager, thread-safe per-request Gmail
+  transport. See [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md).
+- App-level auth gate (`ALLOWED_USER_EMAIL`): every route requires a session
+  signed in as the owner, and the OAuth callback verifies which account was
+  authorized before saving a token.
+- Session lifecycle: `POST /logout`, a 7-day cookie lifetime, session
+  rotation on login, and `POST /logout-all` which bumps a persisted session
+  epoch to invalidate every device.
+- Structured `login-event` log line on every sign-in, backing a Cloud
+  Monitoring log-based alert that emails the owner.
+- Security response headers on every response: CSP with a per-request
+  `script-src` nonce, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`.
+- Inline CSS sanitization through `bleach[css]`, so safe newsletter styling
+  survives.
+- PWA support: manifest, maskable icons, install as a standalone app.
+- Custom domain `readlater.rahulragunathan.com` through a Cloud Run direct
+  domain mapping with auto-managed TLS.
+- Test suites: pytest with the Gmail API faked at the HTTP boundary
+  (`HttpMockSequence` + static discovery), and vitest + jsdom for the
+  client-side JavaScript.
+
+### Changed
+
+- Repeat sign-ins use `prompt=select_account`; `prompt=consent` is sent only
+  when no refresh token is stored, so the consent screen no longer reappears
+  on every login.
+- `BATCH_CHUNK_SIZE` reduced from 40 to 10 with per-item 429/5xx re-batching,
+  because Gmail caps per-user batch concurrency.
+- Sender grouping keys on the display name only, so one sender using several
+  addresses forms a single group.
+- App-imposed table cell borders removed, so newsletters render natively.
+- `X-Forwarded-Host` is no longer trusted; only `X-Forwarded-Proto` is.
+
+### Fixed
+
+- A stale or invalid message id in a bulk operation no longer fails the whole
+  `batchModify`: it falls back to per-message modify through the batch
+  endpoint so the valid ids still apply.
+- `/message/<id>` rejects non-hex ids before any API call, so relative-URL
+  junk such as `spacer.gif` no longer produces stray 400s.
+- Transient `messages.get` failures retry instead of being swallowed by an
+  internal catch-all, and a persistent failure raises an error page rather
+  than rendering an empty shell.
+
+## Reference
+
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/rahulragunathan/GmailReadLaterApp/releases/tag/v1.0.0

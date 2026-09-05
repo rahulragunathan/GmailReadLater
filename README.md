@@ -1,59 +1,69 @@
 # Gmail Read Later App
 
-A local Python web application for browsing and managing your Gmail emails. Navigate through hierarchical label structures, manage "Read Later" emails, and perform bulk operations with an intuitive interface.
+A single-user Python web application for reading and managing Gmail through a
+hierarchical label tree. Browse nested labels, keep a "Read Later" list, and
+run bulk actions on many messages at once.
+
+It runs locally for development and deploys to Google Cloud Run, where an
+app-level auth gate restricts it to one Google account.
 
 ## Documentation
 
 | Document | Description |
 |----------|-------------|
-| [Quick Start Guide](docs/QUICKSTART.md) | Get up and running in 5 minutes |
-| [Gmail API Setup](docs/GMAIL_SETUP.md) | Detailed Gmail API configuration |
-| [Architecture](ARCHITECTURE.md) | System design, diagram, and component overview |
-| [Cloud Run Deployment](docs/cloud-run-deployment.md) | Deploying to GCP (public HTTPS URL, auth gate) |
-| [Roadmap](ROADMAP.md) | Planned phases, enhancements, known issues |
-| [UI Mockups](docs/MOCKUPS.md) | Visual interface documentation |
+| [Gmail API Setup](docs/GMAIL_SETUP.md) | Google Cloud project, OAuth client, labels |
+| [Architecture](docs/ARCHITECTURE.md) | System design, diagram, component overview |
+| [Cloud Run Deployment](docs/CLOUD_RUN_DEPLOYMENT.md) | Deploying to GCP, auth gate, token storage |
+| [Changelog](CHANGELOG.md) | What has shipped, by release |
+| [Roadmap](docs/ROADMAP.md) | Open issues, enhancements, and questions |
+| [UI Mockups](docs/MOCKUPS.md) | Screen-by-screen interface reference |
 
 ## Features
 
-### Navigation & Browsing
-- **Hierarchical Media Archive navigation** - Browse through nested label structures with unlimited depth
-- **Breadcrumb navigation** - Easy navigation through folder hierarchy
-- **Dual browse modes** - Media Archive (hierarchical) or Read Later (flat list)
-- **Random email picker** - Discover content by opening random emails
+### Navigation and browsing
 
-### Email Management
-- **Visual read/unread indicators** - Unread emails shown with bold subjects and indicator dots
-- **Auto-mark as read** - Emails automatically marked as read after 3 seconds when viewing
-- **Toggle read/unread status** - Switch between read and unread states
-- **Add/remove Read Later label** - Manage your reading list
-- **Delete emails** - Move emails to trash
+- **Hierarchical label browsing** — nested labels of any depth, with a
+  breadcrumb trail.
+- **Two browse modes** — Media Archive (hierarchical) or Read Later (flat).
+- **Lazy loading** — a folder renders its first `MESSAGES_PER_PAGE` messages
+  (100 by default) and fetches the rest as you scroll.
+- **Random email picker** — opens a random message from the current list, and
+  Back returns to the folder it came from.
 
-### Organization & Filtering
-- **Sort emails** - By date, sender, or subject (ascending/descending)
-- **Group by sender** - Collapsible sender groups (expanded by default)
-- **Multi-select** - Select multiple emails with checkboxes
-- **Bulk operations** - Mark read/unread, add/remove labels, or delete multiple emails at once
+### Email management
+
+- **Read/unread indicators** — unread messages show a bold subject and a dot.
+- **Auto-mark as read** — an open message is marked read after 3 seconds.
+- **Read Later label** — add or remove it from a message.
+- **Delete** — moves the message to Trash. Nothing is deleted permanently.
+
+### Organization and filtering
+
+- **Sort** by date, sender, or subject, ascending or descending.
+- **Group by sender** into collapsible groups.
+- **Multi-select** with checkboxes, and bulk mark read/unread, add or remove a
+  label, or delete.
 
 ### Interface
-- **Clean, modern design** - Google Material Design inspired
-- **Fully responsive** - Works on desktop, tablet, and mobile
-- **Fixed bottom action bar** - Easy access to bulk actions
-- **Full HTML email rendering** - View emails as intended
-- **Local and secure** - Runs on your machine with OAuth 2.0 authentication
-- **PWA support** - Install as a standalone app on macOS, Windows, or mobile
+
+- Server-rendered pages with vanilla JavaScript. No frontend build step.
+- Responsive layout for desktop, tablet, and phone.
+- Full HTML email rendering, sanitized with bleach.
+- Installable as a PWA on macOS, Windows, and mobile.
 
 ## Prerequisites
 
-- Python 3.13 (or Python 3.8+)
-- A Google Account with Gmail
-- Gmail labels organized hierarchically (optional for Media Archive)
+- Python 3.13
+- A Google account with Gmail
+- A Google Cloud project with the Gmail API enabled (see
+  [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md))
 
-## Gmail Label Structure
+## Gmail label structure
 
-This app supports two browsing modes:
+The app reads two label trees, named by `MEDIA_ARCHIVE_LABEL` and
+`READ_LATER_LABEL` in `.env`.
 
-### 1. Media Archive (Hierarchical)
-Organize emails in nested structures with unlimited depth:
+**Media Archive** — nested labels, `/` separated, of any depth:
 
 ```
 Media Archive
@@ -61,341 +71,285 @@ Media Archive
 │   ├── Media Archive/Environment/Inside Climate News
 │   └── Media Archive/Environment/Grist
 ├── Media Archive/Things and People I Support
-│   ├── Media Archive/Things and People I Support/Patreon
-│   │   └── Media Archive/Things and People I Support/Patreon/Kate Beaton
-│   └── Media Archive/Things and People I Support/Donors Choose
+│   └── Media Archive/Things and People I Support/Patreon
 └── Media Archive/Tech
     ├── Media Archive/Tech/Newsletters
     └── Media Archive/Tech/Blog Updates
 ```
 
-### 2. Read Later (Flat List)
-A simple label for bookmarking emails to read later:
-
-```
-Read Later
-```
+**Read Later** — a single flat label for bookmarking.
 
 ## Installation
 
-### 1. Clone or download this repository
+### 1. Get the code
 
 ```bash
+git clone git@github.com:rahulragunathan/GmailReadLaterApp.git
 cd GmailReadLaterApp
 ```
 
-### 2. Create a virtual environment
+### 2. Create the Python environment
+
+The virtual environment lives outside the repository, at
+`~/Python-Envs/<project>`, with `.venv` in the repo as a symlink to it. A real
+`.venv` directory inside a cloud-synced folder causes constant sync churn.
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+standardize-python-envs.sh new
 ```
 
-### 3. Install dependencies
+That script creates the environment, links `.venv`, and gitignores it. Then
+install the dependencies:
 
 ```bash
-pip install -r requirements.txt
-
-# For development (tests, formatting):
-pip install -r requirements-dev.txt
+uv pip install --python .venv/bin/python -r requirements.txt
+uv pip install --python .venv/bin/python -r requirements-dev.txt   # tests, black
 ```
 
-### 4. Set up Gmail API credentials
+For the JavaScript test harness, `node_modules` follows the same pattern:
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a new project or select an existing one
-3. Enable the Gmail API:
-   - Go to "APIs & Services" > "Library"
-   - Search for "Gmail API"
-   - Click "Enable"
-4. Create OAuth 2.0 credentials:
-   - Go to "APIs & Services" > "Credentials"
-   - Click "Create Credentials" > "OAuth client ID"
-   - Choose "Desktop app" as the application type
-   - Name it "Gmail Read Later App"
-   - Click "Create"
-5. Download the credentials:
-   - Click the download button (⬇) next to your newly created OAuth 2.0 Client ID
-   - Save the file as `credentials.json` in the project root directory
+```bash
+standardize-node-envs.sh new
+```
 
-### 5. Create environment configuration
+### 3. Create the OAuth client
+
+The app uses the **web** OAuth flow with a redirect URI, so the client must be
+a **Web application** client, not a Desktop one. Full walkthrough in
+[docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md). In short:
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → create or
+   select a project.
+2. APIs & Services → Library → enable **Gmail API**.
+3. APIs & Services → Credentials → Create Credentials → **OAuth client ID** →
+   **Web application**.
+4. Add these authorized redirect URIs:
+   - `http://localhost:5000/oauth2callback`
+   - `http://127.0.0.1:5000/oauth2callback`
+5. Download the JSON and save it as `credentials.json` in the project root.
+
+### 4. Configure the environment
 
 ```bash
 cp .env.example .env
-```
-
-Edit `.env` and update the values:
-
-```
-FLASK_SECRET_KEY=your-random-secret-key-here
-FLASK_DEBUG=True
-MEDIA_ARCHIVE_LABEL=Media Archive
-READ_LATER_LABEL=Read Later
-```
-
-To generate a secure secret key:
-
-```bash
 python3 -c "import secrets; print(secrets.token_hex(32))"
 ```
 
+Paste the output into `.env` as `FLASK_SECRET_KEY`, then set the label names:
+
+```
+FLASK_SECRET_KEY=<the generated key>
+FLASK_DEBUG=True
+MEDIA_ARCHIVE_LABEL=Media Archive
+READ_LATER_LABEL=Read Later
+APP_LOG_LEVEL=INFO
+GMAIL_API_TIMEOUT=60
+GMAIL_MAX_RETRIES=5
+GMAIL_CACHE_TTL=300
+MESSAGES_PER_PAGE=100
+```
+
+`HOST`, `PORT`, `APP_BASE_URL`, `SECURE_COOKIES`, `ALLOWED_USER_EMAIL`,
+`CREDENTIALS_FILE`, and `TOKEN_GCS_BUCKET` are deployment settings. Leave them
+unset locally; see [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md).
+
 ## Usage
 
-### 1. Start the application
+Start the app:
 
 ```bash
-python app.py
+.venv/bin/python app.py
 ```
 
-### 2. First-time authentication
+Open <http://127.0.0.1:5000>. On the first visit you are sent to Google to
+sign in and grant the `gmail.modify` scope. The app is unverified, so Google
+shows a warning: choose **Advanced** → **Go to Gmail Read Later App
+(unsafe)**. The token is then written to `token.json` and refreshed
+automatically.
 
-On first run, the app will:
-1. Open your default web browser
-2. Ask you to sign in to your Google Account
-3. Request permission to access your Gmail
-4. Save the authentication token locally (in `token.json`)
+`./start_app.sh` does the same after checking that `.venv`, `credentials.json`,
+and `.env` are in place.
 
-### 3. Browse your emails
+### Check it works
 
-Once authenticated, open your browser and navigate to:
+- The home page offers two browse options.
+- **Browse Read Later** lists the messages carrying that label.
+- Opening a message renders it and marks it read after 3 seconds.
+- Mark as Read/Unread, the Read Later toggle, and Delete all respond.
 
-```
-http://127.0.0.1:5000
-```
+If a folder is empty, the label names in `.env` must match Gmail exactly,
+including case and spacing.
 
-### Navigation Flow
+### Home page
 
-#### Home Page
-Choose your browsing mode:
-- **Browse Media Archive** - Navigate through hierarchical folder structure
-- **Browse Read Later** - View all emails marked to read later
+Choose a browse mode: **Media Archive** for the hierarchy, **Read Later** for
+the flat list.
 
-#### Hierarchical Navigation (Media Archive)
-- View breadcrumb trail showing your current location
-- See sub-folders displayed first (with email counts)
-- Browse emails at the current level below folders
-- Click folders to navigate deeper
-- Use sorting and grouping controls
-- Enable multi-select for bulk operations
+### Folder view
 
-#### Email List View (Read Later or any label)
-- **Sort** - By date, sender, or subject (click arrow to reverse order)
-- **Group by Sender** - Organize emails into collapsible sender groups
-- **Random** - Open a random email from the list
-- **Select** - Enable checkboxes for multi-select mode
-- **Select All / Deselect All** - Quick selection controls
-- **Bulk Actions** (when emails selected):
-  - Mark as Read / Mark as Unread
-  - Add to Read Later / Remove from Read Later
-  - Delete (move to trash)
+Sub-folders appear first with their message counts, then the messages at that
+level. The controls above the list are:
 
-#### Message View
-- **Auto-mark as read** - After 3 seconds (unless already read)
-- **Toggle Read/Unread** - Dynamic button based on current status
-- **Toggle Read Later** - Add or remove Read Later label
-- **Delete** - Move email to trash
-- **View full HTML content** - Emails rendered with original styling
+- **Sort** — date, sender, or subject; the arrow reverses the order.
+- **Group by Sender** — collapsible groups, expanded by default.
+- **Random** — open a random message from this list.
+- **Select** — turn on checkboxes, with Select All and Deselect All.
 
-### Visual Indicators
+With messages selected, a bar at the bottom offers Mark as Read, Mark as
+Unread, Add to Read Later, Remove from Read Later, and Delete.
 
-- **Unread emails**: Bold subject line with blue indicator dot
-- **Read emails**: Normal weight subject line with lighter text
-- **Bulk action bar**: Appears at bottom when emails are selected
+### Message view
 
-## Install as Desktop App (PWA)
+The message renders as sanitized HTML and is marked read after 3 seconds. The
+buttons toggle read/unread, toggle Read Later, and delete to Trash.
 
-The app can be installed as a Progressive Web App for a native-like experience.
+## Install as a desktop app (PWA)
 
-### macOS / Windows / Linux
+1. Start the app and open <http://127.0.0.1:5000> in Chrome or Edge.
+2. Click the install icon in the address bar, or Menu → "Install Gmail Read
+   Later".
+3. The app appears in your Dock or Start Menu as a standalone window.
 
-1. Start the Flask server: `python app.py`
-2. Open `http://127.0.0.1:5000` in Chrome or Edge
-3. Click the install icon in the address bar (or Menu → "Install Gmail Read Later")
-4. The app will appear in your Dock/Start Menu as a standalone window
+Icons live in `static/icons/`. To regenerate every size from the source
+artwork (`static/icons/gmail-read-later-full.png`), run
+`.venv/bin/python docs/make_icons.py`; it pads each icon into the maskable
+safe zone so launchers that crop to a circle do not clip it.
+`static/icons/ICONS_NEEDED.md` lists the sizes the manifest expects.
 
-### Custom App Icon
-
-To use a custom icon, create PNG files in `static/icons/`:
-
-| File | Size | Purpose |
-|------|------|---------|
-| `icon-192.png` | 192x192 | Required for PWA install |
-| `icon-512.png` | 512x512 | Required for PWA splash |
-| `icon-180.png` | 180x180 | Apple touch icon |
-
-Generate all sizes from a 512x512 source using ImageMagick:
-
-```bash
-brew install imagemagick  # macOS
-for size in 72 96 128 144 152 180 192 384 512; do
-    convert source-512.png -resize ${size}x${size} static/icons/icon-${size}.png
-done
-```
-
-See `static/icons/ICONS_NEEDED.md` for complete icon requirements.
-
-## Project Structure
+## Project structure
 
 ```
 GmailReadLaterApp/
-├── app.py                 # Flask application and routes
-├── gmail_auth.py          # Gmail API authentication
-├── gmail_manager.py       # Email fetching and management
-├── config.py              # Configuration management
-├── exceptions.py          # Custom exceptions
-├── logger.py              # Logging setup
-├── requirements.txt       # Python dependencies
-├── .env                   # Environment configuration
-├── .env.example           # Example environment config
-├── credentials.json       # Gmail API credentials (you create this)
-├── token.json             # OAuth token (auto-generated)
-├── templates/
-│   ├── base.html          # Base template
-│   ├── index.html         # Home page (browse options)
-│   ├── hierarchy.html     # Hierarchical navigation
-│   ├── macros.html        # Reusable Jinja2 macros
-│   ├── message.html       # Individual email view
-│   └── error.html         # Error page
+├── app.py                 # Flask routes, API endpoints, OAuth routes, auth gate
+├── gmail_auth.py          # Web OAuth 2.0 flow, credential storage, token refresh
+├── gmail_manager.py       # Gmail API access: batching, caching, retries, sanitizing
+├── token_store.py         # Token persistence: local file (dev) or GCS (Cloud Run)
+├── config.py              # Environment-based configuration
+├── exceptions.py          # Custom exception hierarchy
+├── logger.py              # Logging to stdout
+├── Dockerfile             # Cloud Run container (gunicorn)
+├── start_app.sh           # Local start script
+├── requirements.txt       # Runtime dependencies
+├── requirements-dev.txt   # Test and formatting dependencies
+├── package.json           # vitest + jsdom for the JS tests
+├── pytest.ini             # pytest configuration
+├── vitest.config.js       # vitest configuration
+├── .env.example           # Example environment configuration
+├── templates/             # Jinja2 templates (base, index, hierarchy, message, ...)
 ├── static/
 │   ├── manifest.json      # PWA manifest
-│   ├── css/
-│   │   └── style.css      # Complete styling
-│   ├── js/
-│   │   └── message-management.js  # Frontend JavaScript
-│   └── icons/             # PWA icons (you create these)
-├── tests/                  # pytest suite (Gmail API faked at HTTP boundary)
-├── logs/                   # Server logs (auto-created)
-├── ARCHITECTURE.md         # System architecture + diagram
-├── ROADMAP.md              # Planned phases and enhancements
-└── docs/
-    ├── GMAIL_SETUP.md     # Gmail API setup guide
-    ├── QUICKSTART.md      # Quick start guide
-    ├── MOCKUPS.md         # UI mockups
-    └── architecture.*     # Diagram source (.drawio), render (.png), generator (.py)
+│   ├── css/style.css      # All styling
+│   ├── js/message-management.js  # Selection mode, bulk actions, sorting, grouping
+│   └── icons/             # PWA icons
+├── tests/                 # pytest suite (Gmail API faked at the HTTP boundary)
+│   └── js/                # vitest suite (jsdom)
+├── CHANGELOG.md           # Release history
+└── docs/                  # Architecture, roadmap, setup and deployment guides
 ```
 
-## API Routes
+`credentials.json` and `token.json` are created by you and by the OAuth flow.
+Both are git-ignored.
 
-### Page Routes
-- `GET /` - Home page with browse options
-- `GET /browse/<browse_type>` - Browse Media Archive or Read Later
-- `GET /hierarchy/<label_path>` - Hierarchical label navigation
-- `GET /label/<label_name>` - Email list with sorting/grouping
-- `GET /message/<message_id>` - View individual email
+## Routes
 
-### API Endpoints (Single Operations)
-- `POST /api/mark-read/<message_id>` - Mark as read
-- `POST /api/mark-unread/<message_id>` - Mark as unread
-- `POST /api/add-read-later/<message_id>` - Add Read Later label
-- `POST /api/remove-read-later/<message_id>` - Remove Read Later label
-- `POST /api/delete/<message_id>` - Delete (trash) message
-- `GET /api/message/<message_id>/status` - Get read/label status
+### Pages
 
-### API Endpoints (Bulk Operations)
-- `POST /api/bulk/mark-read` - Bulk mark as read
-- `POST /api/bulk/mark-unread` - Bulk mark as unread
-- `POST /api/bulk/add-label` - Bulk add label
-- `POST /api/bulk/remove-label` - Bulk remove label
-- `POST /api/bulk/delete` - Bulk delete (trash)
+- `GET /` — home page with the two browse options
+- `GET /browse/<browse_type>` — `media-archive` or `read-later`
+- `GET /hierarchy/<label_path>` — folder view for a label path
+- `GET /message/<message_id>` — a single message
+
+### Authentication
+
+- `GET /authorize` — start the OAuth flow
+- `GET /oauth2callback` — Google's callback; verifies the account, then stores
+  the token
+- `POST /logout` — clear this session
+- `POST /logout-all` — bump the session epoch, invalidating every device
+
+### API — single message
+
+- `POST /api/mark-read/<message_id>`
+- `POST /api/mark-unread/<message_id>`
+- `POST /api/add-read-later/<message_id>`
+- `POST /api/remove-read-later/<message_id>`
+- `POST /api/delete/<message_id>` — moves to Trash
+- `GET  /api/message/<message_id>/status` — read state and labels
+
+### API — bulk
+
+- `POST /api/bulk/mark-read`
+- `POST /api/bulk/mark-unread`
+- `POST /api/bulk/add-label`
+- `POST /api/bulk/remove-label`
+- `POST /api/bulk/delete` — moves to Trash
+
+### API — paging
+
+- `GET /api/hierarchy/<label_path>/messages` — the next page of messages, used
+  by lazy loading
+
+Every API endpoint answers `{"success": true, "data": ...}` or
+`{"success": false, "error": "..."}`.
+
+## Testing
+
+```bash
+.venv/bin/pytest        # Python: Flask routes, GmailManager, the sanitizer
+npm test                # JavaScript: vitest + jsdom
+```
+
+The Gmail API is faked at the HTTP boundary, so tests exercise the real client
+library with no network access. Format Python with `black` before committing.
 
 ## Troubleshooting
 
-### "credentials.json not found"
-Make sure you've downloaded the OAuth credentials from Google Cloud Console and saved them as `credentials.json` in the project root.
+**"credentials.json not found"** — download the OAuth client JSON from the
+Cloud Console and save it in the project root.
 
-### "No folders or emails found"
-Ensure your Gmail labels match the configured label names in your `.env` file (`MEDIA_ARCHIVE_LABEL` and `READ_LATER_LABEL`).
+**"redirect_uri_mismatch"** — the OAuth client is a Desktop client, or the
+callback URL is not registered. Create a Web application client and add both
+`http://localhost:5000/oauth2callback` and
+`http://127.0.0.1:5000/oauth2callback`.
 
-### Port already in use
-Change the port in your `.env` file:
+**No folders or messages** — the labels in `.env` must match the label names in
+Gmail exactly, including case and spacing.
 
-```bash
-PORT=8000
-```
-
-Or specify when running:
-
-```bash
-PORT=8000 python app.py
-```
-
-### Authentication issues
-Delete `token.json` and restart the app to re-authenticate:
+**Port 5000 already in use** — macOS AirPlay Receiver also uses port 5000.
+Turn it off, or run on another port:
 
 ```bash
-rm token.json
-python app.py
+PORT=8000 .venv/bin/python app.py
 ```
 
-### Bulk operations partially failing
-The app shows a summary of succeeded/failed operations. Check your Gmail permissions and quota limits if operations are failing.
+The OAuth redirect URI is derived from the request host, so a new port needs
+its own `/oauth2callback` entry in the OAuth client.
 
-## Security Notes
+**Authentication problems** — delete `token.json` and start again.
 
-- This app runs locally and doesn't send your data anywhere
-- Your credentials and tokens are stored locally
-- Never commit `credentials.json` or `token.json` to version control
-- The `.gitignore` file is configured to exclude sensitive files
-- OAuth 2.0 authentication ensures secure access to your Gmail
+**Bulk actions partly failing** — the app reports how many succeeded and how
+many failed. A single bad message id no longer fails the whole batch; check
+Gmail quota if failures persist.
 
-## Customization
+## Security
 
-### Change label names
+- OAuth 2.0 with the `gmail.modify` scope: read and modify only. The app
+  cannot delete permanently, and deletes always go to Trash.
+- Email HTML is sanitized with bleach before rendering. `<script>` and
+  `<style>` blocks are stripped; inline `style=` attributes are sanitized
+  rather than dropped.
+- CSRF tokens on every POST, a Content-Security-Policy with a per-request
+  script nonce, and `X-Frame-Options`, `nosniff` and `Referrer-Policy` headers
+  on every response.
+- Deployed, `ALLOWED_USER_EMAIL` gates every route to one Google account, and
+  the OAuth callback checks which account authorized before it saves a token.
+- `credentials.json`, `token.json` and `.env` are git-ignored. Never commit
+  them.
 
-Edit `.env`:
-
-```
-MEDIA_ARCHIVE_LABEL=My Archive
-READ_LATER_LABEL=To Read
-```
-
-### Change the port
-
-Edit `.env`:
-
-```
-PORT=8000
-```
-
-### Modify the UI
-
-Edit the HTML templates in `templates/` and CSS in `static/css/style.css`.
-
-### Adjust auto-mark delay
-
-Edit `templates/message.html` and change the timeout value (default: 3000ms):
-
-```javascript
-setTimeout(async () => {
-    await markAsRead(MESSAGE_ID);
-    await loadMessageStatus();
-}, 3000); // Change this value
-```
-
-## Advanced Features
-
-### Label Caching
-The app caches label information during each request to minimize Gmail API calls and improve performance.
-
-### Hierarchical Label Detection
-The app automatically detects label hierarchy based on the `/` delimiter in label names and calculates depth for proper organization.
-
-### Smart Breadcrumbs
-Breadcrumb navigation is automatically generated from the label path, allowing easy navigation back to any parent level.
-
-### Responsive Design
-The interface adapts to different screen sizes:
-- **Desktop**: Multi-column grids, side-by-side controls
-- **Tablet**: Reduced columns, stacked controls
-- **Mobile**: Single column, full-width buttons
-
-## Performance Tips
-
-1. **Limit max results**: The app loads up to 100 emails per label by default
-2. **Use label caching**: Labels are cached per request to reduce API calls
-3. **Bulk operations**: Use bulk operations instead of individual actions for better performance
-4. **Direct label access**: Bookmark specific label URLs for faster access
+Running locally, your mail never leaves your machine. Deployed to Cloud Run,
+messages pass through your own GCP project and the OAuth token is stored in
+your own GCS bucket.
 
 ## License
 
-This project is open source and available for personal use.
+MIT. See [LICENSE](LICENSE).
