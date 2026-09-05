@@ -82,8 +82,7 @@ message.
 
 ## Deployment
 
-Locally: `.venv/bin/python app.py` (Flask dev server, no auth gate, token on
-disk).
+Locally: `python app.py` (Flask dev server, no auth gate, token on disk).
 Deployed: gunicorn (1 worker × 8 threads, non-root) in a `python:3.13-slim`
 container on Cloud Run with `min-instances=0 --max-instances=1`; TLS
 terminated by Cloud Run (`ProxyFix` honors `X-Forwarded-Proto`, not the
@@ -121,4 +120,4 @@ client library's bundled discovery document), so the real request-building
 and batch-parsing code paths run against canned responses — including
 multipart batch-endpoint responses (`tests/conftest.py`). Flask routes are
 tested with an injected in-memory `FakeGmailManager`. Run with
-`.venv/bin/pytest`.
+`pytest`.

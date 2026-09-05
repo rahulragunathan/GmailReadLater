@@ -88,28 +88,22 @@ git clone git@github.com:rahulragunathan/GmailReadLaterApp.git
 cd GmailReadLaterApp
 ```
 
-### 2. Create the Python environment
-
-The virtual environment lives outside the repository, at
-`~/Python-Envs/<project>`, with `.venv` in the repo as a symlink to it. A real
-`.venv` directory inside a cloud-synced folder causes constant sync churn.
+### 2. Create and activate a Python environment
 
 ```bash
-standardize-python-envs.sh new
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pip install -r requirements-dev.txt   # tests and the black formatter
 ```
 
-That script creates the environment, links `.venv`, and gitignores it. Then
-install the dependencies:
+Activate the environment in every shell you run the app from. `.venv` is
+git-ignored.
+
+For the JavaScript test harness:
 
 ```bash
-uv pip install --python .venv/bin/python -r requirements.txt
-uv pip install --python .venv/bin/python -r requirements-dev.txt   # tests, black
-```
-
-For the JavaScript test harness, `node_modules` follows the same pattern:
-
-```bash
-standardize-node-envs.sh new
+npm install
 ```
 
 ### 3. Create the OAuth client
@@ -155,10 +149,10 @@ unset locally; see [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md).
 
 ## Usage
 
-Start the app:
+With the environment activated, start the app:
 
 ```bash
-.venv/bin/python app.py
+python app.py
 ```
 
 Open <http://127.0.0.1:5000>. On the first visit you are sent to Google to
@@ -167,8 +161,8 @@ shows a warning: choose **Advanced** → **Go to Gmail Read Later App
 (unsafe)**. The token is then written to `token.json` and refreshed
 automatically.
 
-`./start_app.sh` does the same after checking that `.venv`, `credentials.json`,
-and `.env` are in place.
+`./start_app.sh` does the same after checking `credentials.json` and `.env`.
+It runs against whatever environment is active, so activate one first.
 
 ### Check it works
 
@@ -212,7 +206,7 @@ buttons toggle read/unread, toggle Read Later, and delete to Trash.
 
 Icons live in `static/icons/`. To regenerate every size from the source
 artwork (`static/icons/gmail-read-later-full.png`), run
-`.venv/bin/python docs/make_icons.py`; it pads each icon into the maskable
+`python docs/make_icons.py`; it pads each icon into the maskable
 safe zone so launchers that crop to a circle do not clip it.
 `static/icons/ICONS_NEEDED.md` lists the sizes the manifest expects.
 
@@ -295,7 +289,7 @@ Every API endpoint answers `{"success": true, "data": ...}` or
 ## Testing
 
 ```bash
-.venv/bin/pytest        # Python: Flask routes, GmailManager, the sanitizer
+pytest                  # Python: Flask routes, GmailManager, the sanitizer
 npm test                # JavaScript: vitest + jsdom
 ```
 
@@ -319,7 +313,7 @@ Gmail exactly, including case and spacing.
 Turn it off, or run on another port:
 
 ```bash
-PORT=8000 .venv/bin/python app.py
+PORT=8000 python app.py
 ```
 
 The OAuth redirect URI is derived from the request host, so a new port needs

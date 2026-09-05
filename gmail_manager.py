@@ -1233,7 +1233,7 @@ class GmailManager:
         label_ids = self._get_message_labels(message_id)
         return label_id in label_ids
 
-    def get_message_summaries(self, message_ids: List[str]) -> List[Dict]:
+    def get_message_summaries(self, messages: List[Dict]) -> List[Dict]:
         """
         Get lightweight message summaries for list views (metadata only, no body).
 
@@ -1242,17 +1242,18 @@ class GmailManager:
         message body, making it much faster for displaying large lists.
 
         Args:
-            message_ids: List of message objects containing 'id' and 'threadId'
+            messages: Gmail message resources as returned by messages.list —
+                dicts carrying 'id' and 'threadId', not bare id strings
 
         Returns:
             List of message summary dicts with id, subject, sender, date, snippet,
-            labels, labelIds, and is_unread fields
+            labels, labelIds, and is_unread fields, in the order given
         """
         self._summary_cache.clean_expired()
 
         summaries_by_id: Dict[str, Dict] = {}
         misses: List[str] = []
-        for msg in message_ids:
+        for msg in messages:
             message_id = msg["id"]
             cached = self._summary_cache.get(message_id)
             if cached is not None:
@@ -1281,7 +1282,7 @@ class GmailManager:
                 self._summary_cache.set(message_id, summary)
                 summaries_by_id[message_id] = summary
 
-        return [summaries_by_id[msg["id"]] for msg in message_ids]
+        return [summaries_by_id[msg["id"]] for msg in messages]
 
     def _build_summary(self, msg: Dict) -> Dict:
         """

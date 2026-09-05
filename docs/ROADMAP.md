@@ -21,7 +21,7 @@ CHANGELOG `[Unreleased]`. An item dropped rather than built moves to "Decisions
 taken and not taken". IDs are never reused. Nothing here looks backward —
 completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-09-04 (seeded from the first external repo review; security floor applied)
+**Last Updated**: 2026-09-05 (ENH-05 shipped)
 
 ## Status
 
@@ -36,13 +36,11 @@ security, which this project rates at least High on principle. The rest share
 two root causes — exceptions swallowed rather than raised, and client controls
 that act on a loaded page while claiming to act on a label.
 
-Four of the five enhancements are High for the same reason. Only ENH-05 is
-genuine tidying.
+All four remaining enhancements are High for the same reason.
 
 ### Phases
 
-No phase is in flight. The next one is a short pass over ENH-05 and
-`start_app.sh`, then ENH-01.
+No phase is in flight. ENH-01 is next.
 
 ## Known Issues
 
@@ -84,7 +82,6 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | [ENH-02](ENHANCEMENTS.md#enh-02) | Clear the npm dev-dependency alerts and stop them recurring | High | ~30 minutes |
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
-| [ENH-05](ENHANCEMENTS.md#enh-05) | Correct the `get_message_summaries` type hint | Low | ~10 minutes |
 
 ## Open Questions
 

@@ -7,6 +7,28 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-09-05 — Setup hygiene
+
+### Changed
+
+- `start_app.sh` no longer touches `.venv` at all. It checks
+  `credentials.json` and `.env`, then runs `python app.py` against whatever
+  environment is active. Creating and activating that environment is a manual
+  step, documented in the README.
+- Setup documentation is now generic, for a public audience: a standard
+  `python3 -m venv .venv` plus `pip install`, and `npm install` for the
+  JavaScript harness. The 1.0.1 docs described the maintainer's own
+  machine-specific layout — a virtualenv outside the repository with `.venv`
+  as a symlink, driven by helper scripts nobody else has. `CLAUDE.md` now
+  records that machine-specific conventions stay out of this repository.
+- `get_message_summaries()` takes `messages: List[Dict]`, not
+  `message_ids: List[str]` (ENH-05). It has always required Gmail message
+  resources — every caller passes the list straight from `messages.list`, and
+  the body subscripts `msg["id"]` — so the old annotation promised a caller
+  they could pass bare ids and would earn them `TypeError: string indices must
+  be integers`. A signature test pins the contract, since an annotation cannot
+  fail at runtime.
+
 ## [1.0.1] - 2026-09-04 — Workflow adoption
 
 ### Added
@@ -140,6 +162,7 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/rahulragunathan/GmailReadLaterApp/releases/tag/v1.0.0

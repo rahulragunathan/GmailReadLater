@@ -132,8 +132,8 @@ class FakeGmailManager:
         self.calls.append(("get_label_messages", label_name))
         return self.messages
 
-    def get_message_summaries(self, message_ids):
-        self.calls.append(("get_message_summaries", len(message_ids)))
+    def get_message_summaries(self, messages):
+        self.calls.append(("get_message_summaries", len(messages)))
         return self.summaries
 
     def get_message_details(self, message_id, use_cache=True):
