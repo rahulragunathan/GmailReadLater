@@ -9,23 +9,25 @@ Gmail Read Later App is a Python Flask web application for browsing and managing
 - **Backend**: Python 3.13+ with Flask 3.x
 - **Gmail Integration**: Google API Python Client with OAuth 2.0
 - **Frontend**: Jinja2 templates, vanilla JavaScript, CSS3
-- **Environment**: uv, with the venv at `~/Python-Envs/GmailReadLaterApp` and
-  `.venv` in the repo as a symlink to it. Never create a real `.venv`
-  directory here; a synced folder cannot carry one without churn. Build it
-  with `standardize-python-envs.sh new`.
+- **Environment**: a virtualenv at `.venv`, git-ignored, activated before any
+  command below
 
 ## Quick Commands
 
 ```bash
-# Run the app
-.venv/bin/python app.py
+# Activate the environment first, in every shell
+source .venv/bin/activate
 
-# Or the start script, which checks .venv, credentials.json and .env first
+# Run the app
+python app.py
+
+# Or the start script, which checks credentials.json and .env, then runs
+# `python app.py`. It does nothing with .venv — it expects an active one.
 ./start_app.sh
 
 # Install or update dependencies
-uv pip install --python .venv/bin/python -r requirements.txt
-uv pip install --python .venv/bin/python -r requirements-dev.txt
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 ## Project Structure
@@ -171,7 +173,7 @@ Python tests live in `tests/` and run with pytest; client-side JS tests live
 in `tests/js/` and run with vitest:
 
 ```bash
-.venv/bin/pytest        # Python (Flask routes, GmailManager, sanitizer)
+pytest                  # Python (Flask routes, GmailManager, sanitizer)
 npm test                # JavaScript (vitest + jsdom); npm install first
 ```
 
@@ -179,9 +181,8 @@ npm test                # JavaScript (vitest + jsdom); npm install first
 - The Gmail API is faked at the HTTP boundary (`HttpMockSequence` + static discovery in `tests/conftest.py`), so tests exercise the real client-library code paths with no network access.
 - Flask route tests inject `FakeGmailManager` (see `tests/conftest.py`); CSRF is disabled in test config.
 - **JS tests** (`tests/js/`, `vitest.config.js`): `message-management.js` is a classic IIFE script (no ES exports), so tests load it via `readFileSync` + `new Function` into a jsdom DOM and drive the public `initializeMessageManagement()` API. `node_modules/` is gitignored; `package.json` pins vitest + jsdom.
-- Dev dependencies: `uv pip install --python .venv/bin/python -r requirements-dev.txt`
-  (Python); `standardize-node-envs.sh install` (JS — never a bare `npm install`,
-  which replaces the `node_modules` symlink with a real directory).
+- Dev dependencies: `pip install -r requirements-dev.txt` (Python);
+  `npm install` (JS).
 
 Manual browser verification at http://127.0.0.1:5000 remains the end-to-end check before each phase is committed.
 
@@ -217,6 +218,10 @@ Manual browser verification at http://127.0.0.1:5000 remains the end-to-end chec
   `OPEN_QUESTIONS.md` are the future. A fact lives in exactly one of them.
 - **Root holds** `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `LICENSE`. Every
   other doc lives in `docs/`, named in `ALL_CAPS.md`.
+- **This is a public repository.** Documentation describes a standard Python
+  setup that anyone can follow. Machine-specific conventions — where a
+  contributor keeps their virtualenv, how their editor is configured — belong
+  in their own global config, never in these files.
 - **Security items are rated at least High.** Anything touching the sanitizer,
   the OAuth flow, the session or auth gate, the token store, or information
   disclosure gets `High` in `docs/KNOWN_ISSUES.md` or `docs/ENHANCEMENTS.md`,

@@ -145,10 +145,8 @@ buried in nine that do not.
 
 ### Notes for the work
 
-1. `standardize-node-envs.sh install . -- --save-dev vitest@latest` — never a
-   bare `npm install`, which replaces the `node_modules` symlink with a real
-   directory on Drive. The current major pulls `vite` 7 and `esbuild` 0.25+,
-   clearing #1–#5.
+1. `npm install --save-dev vitest@latest`. The current major pulls `vite` 7
+   and `esbuild` 0.25+, clearing #1–#5.
 2. `npm audit fix` for the remaining transitive `nanoid` and `postcss` pins
    (#6, #8, #9, #10). Non-breaking.
 3. `npm test` must still pass. Migration risk is low: one test file
@@ -163,7 +161,7 @@ Worth doing in the same pass:
   into one PR to keep the noise down.
 - **Add `node_modules`, `package.json` and `package-lock.json` to
   `.dockerignore`.** The image never installs npm packages, but `COPY . .`
-  currently pulls the manifests and a dangling `node_modules` symlink into it.
+  currently pulls the manifests and `node_modules` into it.
   Excluding them keeps the JS tree provably out of production.
 
 ---
@@ -256,45 +254,3 @@ change there. The CSP would need `img-src` narrowing to match. Keep the
 placeholder's dimensions from the original `width`/`height` so the layout does
 not jump when images load. The same `src` filter closes
 [KI-06](KNOWN_ISSUES.md#ki-06), so the two are worth doing together.
-
----
-
-<a id="enh-05"></a>
-## ENH-05 — Correct the `get_message_summaries` type hint
-
-**Priority:** Low · **Effort:** ~10 minutes
-**Where:** [gmail_manager.py:1236-1250](../gmail_manager.py#L1236-L1250)
-**Source:** gemini-3.1-pro-high — repo review, workflow adoption
-
-### What it is
-
-The signature says the argument is a list of ids; the docstring and the body
-say it is a list of Gmail message objects:
-
-```python
-    def get_message_summaries(self, message_ids: List[str]) -> List[Dict]:
-        """
-        ...
-        Args:
-            message_ids: List of message objects containing 'id' and 'threadId'
-        """
-        ...
-        for msg in message_ids:
-            message_id = msg["id"]
-```
-
-Callers pass the `messages` list straight from `messages.list`, so the
-docstring is the accurate one.
-
-### Why it matters
-
-The annotation is actively misleading: it says a caller may pass ids, and a
-caller who believes it gets `TypeError: string indices must be integers`. It
-is the kind of thing that costs ten minutes to a reader and ten seconds to fix.
-
-### Notes for the work
-
-Either change the hint to `List[Dict]` and rename the parameter to `messages`,
-or keep the name and accept ids by mapping upstream in `app.py`. The first is
-smaller and matches every existing caller. Nothing else in the file annotates
-this shape, so there is no consistency argument for the second.

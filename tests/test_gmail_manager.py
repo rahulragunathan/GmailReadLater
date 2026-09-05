@@ -133,3 +133,28 @@ class TestSingleModify:
         # Summary cache was invalidated: this triggers a real re-fetch
         refreshed = manager.get_message_summaries([{"id": "m1"}])
         assert refreshed[0]["is_unread"] is False
+
+
+class TestPublicSignatures:
+    """The parameter names and annotations callers rely on.
+
+    `get_message_summaries` takes Gmail message resources, not bare ids —
+    every caller passes the list straight from `messages.list`, and the body
+    subscripts `msg["id"]`. The annotation said `List[str]`, which promised a
+    caller they could pass ids and would earn them a `TypeError: string
+    indices must be integers`. Pinned here because an annotation cannot fail
+    at runtime, so nothing else would catch it drifting back.
+    """
+
+    def test_get_message_summaries_takes_message_dicts(self):
+        import inspect
+        import typing
+
+        from gmail_manager import GmailManager
+
+        sig = inspect.signature(GmailManager.get_message_summaries)
+        params = list(sig.parameters)
+        assert params == ["self", "messages"]
+
+        hints = typing.get_type_hints(GmailManager.get_message_summaries)
+        assert hints["messages"] == typing.List[typing.Dict]
