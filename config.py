@@ -42,7 +42,7 @@ from dotenv import load_dotenv
 # Released version, shown in the page footer. Bump this when cutting a
 # CHANGELOG release; test_version_matches_newest_changelog_release keeps the
 # two in step.
-__version__ = "1.1.4"
+__version__ = "1.1.5"
 
 # Load environment variables from .env file
 load_dotenv()

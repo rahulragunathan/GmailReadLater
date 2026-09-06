@@ -221,7 +221,7 @@ npm test                # JavaScript (vitest + jsdom); npm install first
 - Development follows strict TDD: write a failing test before any production code change.
 - The Gmail API is faked at the HTTP boundary (`HttpMockSequence` + static discovery in `tests/conftest.py`), so tests exercise the real client-library code paths with no network access.
 - Flask route tests inject `FakeGmailManager` (see `tests/conftest.py`); CSRF is disabled in test config.
-- **JS tests** (`tests/js/`, `vitest.config.js`): `message-management.js` is a classic IIFE script (no ES exports), so tests load it via `readFileSync` + `new Function` into a jsdom DOM and drive the public `initializeMessageManagement()` API. `node_modules/` is gitignored; `package.json` pins vitest + jsdom.
+- **JS tests** (`tests/js/`, `vitest.config.js`): `message-management.js` is a classic IIFE script (no ES exports), so tests load it via `readFileSync` + `new Function` into a jsdom DOM and drive the public `initializeMessageManagement()` API. `node_modules` is gitignored (no trailing slash, so the pattern also matches a symlink); `package.json` pins vitest + jsdom.
 - Dev dependencies: `pip install -r requirements-dev.txt` (Python);
   `npm install` (JS).
 
