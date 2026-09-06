@@ -184,6 +184,28 @@ class TestSecurityHeaders:
         csp = client.get("/").headers.get("Content-Security-Policy", "")
         assert "frame-ancestors 'none'" in csp
 
+    def test_html_responses_are_never_cached(self, app_module, fake_manager, client):
+        """HTML pages carry no-store, so a back-navigation refetches counts
+        and read state rather than showing a stale page.
+
+        Fails if `add_header` stops setting the cache headers on HTML. This is
+        the only guard on that behavior: base.html used to repeat it as
+        <meta http-equiv="Cache-Control">, which browsers ignore, so the
+        response header is what has always done the work.
+        """
+        response = client.get("/")
+        assert "no-store" in response.headers.get("Cache-Control", "")
+
+    def test_static_files_are_still_cacheable(self, app_module, fake_manager, client):
+        """The no-store rule is scoped to HTML by content type.
+
+        Fails if `add_header` widens to every response, which would make the
+        browser refetch the CSS and JS on each page view.
+        """
+        response = client.get("/static/css/style.css")
+        assert response.status_code == 200
+        assert "no-store" not in response.headers.get("Cache-Control", "")
+
 
 class TestCspNonce:
     @staticmethod

@@ -207,8 +207,8 @@ buttons toggle read/unread, toggle Read Later, and delete to Trash.
 Icons live in `static/icons/`. To regenerate every size from the source
 artwork (`static/icons/gmail-read-later-full.png`), run
 `python docs/make_icons.py`; it pads each icon into the maskable
-safe zone so launchers that crop to a circle do not clip it.
-`static/icons/ICONS_NEEDED.md` lists the sizes the manifest expects.
+safe zone so launchers that crop to a circle do not clip it. The sizes it
+writes are the ones `static/manifest.json` declares.
 
 ## Project structure
 
