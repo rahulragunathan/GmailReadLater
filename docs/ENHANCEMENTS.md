@@ -17,7 +17,7 @@ Priority is about value, not urgency. Effort is a rough estimate — a session,
 or days.
 
 | Level | Means |
-|-------|-------|
+| ------- | ------- |
 | **High** | Closes a gap hit during real use. |
 | **Medium** | Worth doing when the area is already open. Removes a sharp edge or a duplication. |
 | **Low** | Tidying. Do it while passing through. |
@@ -29,6 +29,7 @@ optional tidying just because nothing is broken yet.
 ---
 
 <a id="enh-02"></a>
+
 ## ENH-02 — Clear the npm dev-dependency alerts and stop them recurring
 
 **Priority:** High · **Effort:** ~30 minutes
@@ -45,7 +46,7 @@ Installed today: `vitest` 2.1.9, `vite` 5.4.21, `esbuild` 0.21.5, `postcss`
 8.5.16, `nanoid` 3.3.15.
 
 | # | Sev | Package (installed → fixed) | Advisory | Reachable here? |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | 3 | Critical | vitest 2.1.9 → 3.2.6 | [GHSA-5xrq-8626-4rwp](https://github.com/advisories/GHSA-5xrq-8626-4rwp) — Vitest UI server allows arbitrary file read and execute | No. Needs the UI server listening. `package.json` runs `vitest run` only and `@vitest/ui` is not installed. |
 | 4 | High | vite 5.4.21 → 6.4.3 | [GHSA-fx2h-pf6j-xcff](https://github.com/advisories/GHSA-fx2h-pf6j-xcff) — `server.fs.deny` bypass via Windows alternate paths | No. Windows-only, and no Vite dev server is ever started. |
 | 8 | High | nanoid 3.3.15 → 3.3.16 | [GHSA-28wg-ghj8-5hjv](https://github.com/advisories/GHSA-28wg-ghj8-5hjv) — non-secure generators loop indefinitely on negative size | No. Needs an attacker-controlled `size` inside build tooling. |
@@ -87,6 +88,7 @@ Worth doing in the same pass:
 ---
 
 <a id="enh-03"></a>
+
 ## ENH-03 — Bind pending OAuth flows to the session
 
 **Priority:** High · **Effort:** ~2 hours
@@ -137,6 +139,7 @@ plumbing exists.
 ---
 
 <a id="enh-04"></a>
+
 ## ENH-04 — Block remote images by default
 
 **Priority:** High · **Effort:** ~2 days
@@ -199,6 +202,7 @@ pass with a single URL policy serving both privacy and same-origin protection.
 ---
 
 <a id="enh-07"></a>
+
 ## ENH-07 — Drop the "App" suffix: rename everything to GmailReadLater
 
 **Priority:** High · **Effort:** ~half a day for the repo and local names; ~1 day more if the Google Cloud project is migrated too
@@ -222,7 +226,7 @@ different costs.
 **Tier 1 — inside the repository. Mechanical, about 30 lines.**
 
 | Form | Count | Where |
-|------|-------|-------|
+| ------ | ------- | ------- |
 | `Gmail Read Later App` / `Gmail Read Later application` | 17 | Module docstrings ([app.py#L2](../app.py#L2), [config.py#L5](../config.py#L5), [logger.py#L4](../logger.py#L4), [exceptions.py#L5](../exceptions.py#L5), [tests/conftest.py#L2](../tests/conftest.py#L2)), a log line ([app.py#L815](../app.py#L815)), [Dockerfile#L1](../Dockerfile#L1), [start_app.sh](../start_app.sh), and the heading or first line of README, CLAUDE.md, ARCHITECTURE.md, MOCKUPS.md |
 | `GmailReadLaterApp` | 9 | The clone and `cd` lines in README, the project-structure block, the five CHANGELOG compare links, and the example path in [KI-18](KNOWN_ISSUES.md#ki-18) |
 | `gmail-read-later-app` | 3 | The `name` field in [package.json](../package.json) and the two copies of it in `package-lock.json` |
@@ -323,7 +327,7 @@ So the tiers are separable, and the item should be *scoped* before it is
 started:
 
 | Scope | Cost | Result |
-|-------|------|--------|
+| --- | --- | --- |
 | Tiers 1 and 2 only | ~half a day, no risk | Repo, GitHub and local folders are clean. Deployment docs still say `gmailreadlaterapp`. |
 | All three tiers | Above, plus a day of migration and a consent-screen unknown | Nothing anywhere says `App`. |
 
@@ -359,6 +363,7 @@ that grates.
 ---
 
 <a id="enh-06"></a>
+
 ## ENH-06 — Dark mode, with a sun/moon toggle
 
 **Priority:** Medium · **Effort:** ~half a session

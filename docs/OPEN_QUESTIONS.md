@@ -17,7 +17,7 @@ reused.
 ## Kind
 
 | Kind | Means |
-|------|-------|
+| ------ | ------- |
 | **Decision** | The code does something defensible, but nobody has chosen whether it is right. Asks for an answer. |
 | **Verification** | The behavior is probably correct and nothing proves it. Asks for a test, or a deliberate acceptance. |
 | **Risk** | Known, understood, accepted for now. Asks for nothing until circumstances change. |
@@ -35,6 +35,7 @@ settled by adding an MIT `LICENSE`, and the record is in
 ---
 
 <a id="unk-01"></a>
+
 ## UNK-01 — Should the list controls act on the whole label, or on what is loaded?
 
 **Kind:** Decision
@@ -77,6 +78,7 @@ server's 100-id cap.
 ---
 
 <a id="unk-04"></a>
+
 ## UNK-04 — Is the credential refresh actually serialized?
 
 **Kind:** Verification · **Security**
@@ -112,6 +114,7 @@ first step of fixing it.
 ---
 
 <a id="unk-05"></a>
+
 ## UNK-05 — Is CSRF protection actually enforced?
 
 **Kind:** Verification · **Security**
@@ -136,6 +139,7 @@ amount of work for a property that is otherwise entirely unverified.
 ---
 
 <a id="unk-06"></a>
+
 ## UNK-06 — What proves the email iframe's isolation holds?
 
 **Kind:** Verification · **Security**
@@ -186,6 +190,7 @@ pattern of them is not.
 ---
 
 <a id="unk-03"></a>
+
 ## UNK-03 — What does the JavaScript suite actually prove?
 
 **Kind:** Verification
@@ -218,6 +223,7 @@ that extraction is the first step and worth doing on its own.
 ---
 
 <a id="unk-07"></a>
+
 ## UNK-07 — An unclosed `<style>` swallows the rest of the message
 
 **Kind:** Risk
@@ -227,7 +233,7 @@ that extraction is the first step and worth doing on its own.
 Now that `<style>` passes through, an email whose `<style>` block is never
 closed takes the rest of the body with it as CSS text:
 
-```
+```text
 sanitize_html('<style>a{color:red}<p>Hello world</p>')
 -> '<style>a{color:red}<p>Hello world</p></style>'
 ```

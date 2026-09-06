@@ -30,7 +30,7 @@ stays unverified, which is fine for personal use, but publishing changes how
 long the refresh token lives:
 
 | Consent screen state | Refresh token |
-|----------------------|---------------|
+| --- | --- |
 | Testing | Expires after 7 days, forcing a weekly re-login |
 | In production | Does not expire on a schedule |
 
@@ -74,7 +74,7 @@ it to anything you want to come back to. The app lists these in one flat view.
 Create a parent label, then children using `Parent/Child` naming. Nesting has
 no depth limit:
 
-```
+```text
 Media Archive
 ├── Media Archive/Tech
 │   ├── Media Archive/Tech/Newsletters
