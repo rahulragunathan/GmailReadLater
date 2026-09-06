@@ -1,0 +1,58 @@
+# Dependency updates arrive as grouped weekly pull requests instead of
+# accumulating as raw security alerts. Grouping matters here because the npm
+# tree is entirely dev dependencies of the test harness: one vitest bump moves
+# dozens of transitives, and ungrouped that is a dozen separate pull requests.
+#
+# A `groups` block covers version updates only unless `applies-to` says
+# otherwise, so each ecosystem declares both — without the second group,
+# security fixes would still open one pull request per advisory, which is the
+# noise this file exists to stop.
+version: 2
+updates:
+  # Python runtime and dev dependencies (requirements.txt, requirements-dev.txt).
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      python-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  # JavaScript test harness. Nothing here ships to Cloud Run.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      js-dev-dependencies:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      js-dev-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  # Base image for the Cloud Run container.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      docker-base-image:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      docker-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

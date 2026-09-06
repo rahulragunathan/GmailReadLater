@@ -9,6 +9,14 @@ venv/
 tests/
 pytest.ini
 requirements-dev.txt
+
+# JavaScript test harness — the image installs requirements.txt with pip and
+# never runs npm, so the JS tree stays provably out of production.
+node_modules
+package.json
+package-lock.json
+vitest.config.js
+.github/
 logs/
 docs/
 .git/

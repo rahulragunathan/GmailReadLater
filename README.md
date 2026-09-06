@@ -229,6 +229,7 @@ GmailReadLaterApp/
 ├── pytest.ini             # pytest configuration
 ├── vitest.config.js       # vitest configuration
 ├── .env.example           # Example environment configuration
+├── .github/               # dependabot.yml: grouped weekly dependency PRs
 ├── templates/             # Jinja2 templates (base, index, hierarchy, message, ...)
 ├── static/
 │   ├── manifest.json      # PWA manifest

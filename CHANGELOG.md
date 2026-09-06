@@ -7,6 +7,35 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-09-06 — Dependency alerts cleared
+
+### Security
+
+- Cleared all nine open Dependabot alerts (ENH-02). Every one was a transitive
+  dev dependency of the JavaScript test harness, so none was reachable from
+  the deployed app: the Cloud Run image installs `requirements.txt` with pip
+  and never runs npm. Bumping `vitest` 2.1.9 → 5.0.0 and `jsdom` 25 → 30
+  carried `vite` to 8.2.2, `postcss` to 8.5.28 and `nanoid` to 3.3.18, and
+  dropped `esbuild` from the tree entirely. `npm audit` now reports 0
+  vulnerabilities and the 21 JavaScript tests pass unchanged — vitest 5 needed
+  no migration.
+
+### Added
+
+- `.github/dependabot.yml`. Updates for pip, npm and the Docker base image now
+  arrive as grouped weekly pull requests instead of accumulating as raw
+  alerts, so an alert that does matter is visible rather than buried. Each
+  ecosystem declares two groups, because a `groups` block covers version
+  updates only unless `applies-to` says otherwise; without the second one,
+  security fixes would still open a pull request per advisory.
+
+### Changed
+
+- `.dockerignore` now excludes `node_modules`, `package.json`,
+  `package-lock.json`, `vitest.config.js` and `.github/`. The image never
+  installed npm packages, but `COPY . .` was pulling the manifests and the
+  linked `node_modules` tree into it.
+
 ## [1.1.4] - 2026-09-06 — Deploy in the release process
 
 ### Changed
@@ -281,7 +310,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...HEAD
+[1.1.5]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...v1.1.2
