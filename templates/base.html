@@ -29,7 +29,7 @@
                 {% if auth_gate_enabled %}
                 <form method="POST" action="/logout" class="logout-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="logout-btn">Sign out</button>
+                    <button type="submit" class="logout-btn">Sign Out</button>
                 </form>
                 <form method="POST" action="/logout-all" class="logout-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -49,6 +49,10 @@
     <main class="container {% block container_class %}{% endblock %}">
         {% block content %}{% endblock %}
     </main>
+
+    <footer class="site-footer">
+        <div class="container">Gmail Read Later v{{ app_version }}</div>
+    </footer>
 
     <script nonce="{{ csp_nonce }}">
         // Loading overlay helper functions

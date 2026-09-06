@@ -89,7 +89,7 @@ from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
 from token_store import make_token_store, make_epoch_store
 from logger import AppLogger
-from config import Config
+from config import Config, __version__ as APP_VERSION
 from exceptions import (
     GmailAppError,
     ValidationError,
@@ -187,11 +187,13 @@ def csp_nonce():
 @app.context_processor
 def inject_globals():
     """Expose template globals: the auth-gate flag (so the sign-out control
-    shows only when there's a session to sign out of) and the per-request
-    CSP nonce that inline <script> blocks must carry."""
+    shows only when there's a session to sign out of), the per-request CSP
+    nonce that inline <script> blocks must carry, and the app version shown
+    in the footer."""
     return {
         "auth_gate_enabled": bool(Config.ALLOWED_USER_EMAIL),
         "csp_nonce": csp_nonce(),
+        "app_version": APP_VERSION,
     }
 
 
