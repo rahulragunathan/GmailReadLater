@@ -59,9 +59,9 @@ def make_batch_response(parts):
     )
 
 
-def make_gmail_service(responses):
+def make_http_sequence(responses):
     """
-    Build a real Gmail service object backed by canned HTTP responses.
+    Build the HttpMockSequence backing a faked Gmail service.
 
     Args:
         responses: List consumed in order, one entry per API request the code
@@ -73,7 +73,7 @@ def make_gmail_service(responses):
             calls happen (e.g. cache hits).
 
     Returns:
-        googleapiclient service object for gmail v1
+        HttpMockSequence, whose `request_sequence` records every request made
     """
     entries = []
     for first, second in responses:
@@ -81,8 +81,35 @@ def make_gmail_service(responses):
             entries.append((first, second))
         else:
             entries.append(({"status": str(first)}, json.dumps(second)))
-    http = HttpMockSequence(entries)
-    return build("gmail", "v1", http=http, static_discovery=True)
+    return HttpMockSequence(entries)
+
+
+def make_gmail_service_with_http(responses):
+    """
+    Build a faked Gmail service together with the transport behind it.
+
+    Args:
+        responses: See make_http_sequence.
+
+    Returns:
+        (service, http) — the http's `request_sequence` records every request
+    """
+    http = make_http_sequence(responses)
+    return build("gmail", "v1", http=http, static_discovery=True), http
+
+
+def make_gmail_service(responses):
+    """
+    Build a real Gmail service object backed by canned HTTP responses.
+
+    Args:
+        responses: See make_http_sequence.
+
+    Returns:
+        googleapiclient service object for gmail v1
+    """
+    service, _http = make_gmail_service_with_http(responses)
+    return service
 
 
 @pytest.fixture
@@ -118,18 +145,29 @@ class FakeGmailManager:
         self.summaries = []
         self.message_details = {}
         self.label_counts = None
+        self.status = {"is_read": False, "has_read_later": False}
+        # Set to an exception instance to make every manager call raise it.
+        # Route failure-path tests use a real HttpError, so they exercise the
+        # same clause a live Gmail outage would (KI-01).
+        self.raises = None
         self.calls = []
+
+    def _maybe_raise(self):
+        if self.raises is not None:
+            raise self.raises
 
     def get_label_counts(self, label_name):
         self.calls.append(("get_label_counts", label_name))
+        self._maybe_raise()
         return self.label_counts
 
     def get_immediate_children(self, label_path):
         self.calls.append(("get_immediate_children", label_path))
         return self.children
 
-    def get_label_messages(self, label_name, recursive=False, max_results=None):
+    def get_label_messages(self, label_name, max_results=None):
         self.calls.append(("get_label_messages", label_name))
+        self._maybe_raise()
         return self.messages
 
     def get_message_summaries(self, messages):
@@ -140,15 +178,30 @@ class FakeGmailManager:
         self.calls.append(("get_message_details", message_id))
         return self.message_details.get(message_id, {})
 
-    def check_message_read_status(self, message_id):
-        return False
-
-    def check_message_has_label(self, message_id, label_name):
-        return False
+    def get_message_status(self, message_id, label_name):
+        self.calls.append(("get_message_status", message_id, label_name))
+        self._maybe_raise()
+        return self.status
 
     def mark_as_read(self, message_id):
         self.calls.append(("mark_as_read", message_id))
-        return True
+        self._maybe_raise()
+
+    def mark_as_unread(self, message_id):
+        self.calls.append(("mark_as_unread", message_id))
+        self._maybe_raise()
+
+    def delete_message(self, message_id):
+        self.calls.append(("delete_message", message_id))
+        self._maybe_raise()
+
+    def add_label(self, message_id, label_name):
+        self.calls.append(("add_label", message_id, label_name))
+        self._maybe_raise()
+
+    def remove_label(self, message_id, label_name):
+        self.calls.append(("remove_label", message_id, label_name))
+        self._maybe_raise()
 
     def bulk_modify(self, message_ids, add_label_ids=None, remove_label_ids=None):
         self.calls.append(("bulk_modify", tuple(message_ids)))
@@ -190,3 +243,20 @@ def fake_manager(app_module, monkeypatch):
 def client(app_module):
     """Flask test client."""
     return app_module.app.test_client()
+
+
+@pytest.fixture
+def manager_factory_with_http():
+    """
+    Like manager_factory, but also hands back the HttpMockSequence.
+
+    Its `request_sequence` records one entry per HTTP request, which is how
+    retry and cache behavior are asserted structurally: "the 503 was retried"
+    becomes "exactly two requests were made", not a claim about log output.
+    """
+
+    def _make(responses, **kwargs):
+        service, http = make_gmail_service_with_http(responses)
+        return GmailManager(service, **kwargs), http
+
+    return _make

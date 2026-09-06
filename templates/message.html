@@ -67,15 +67,15 @@
             srcdoc="{{ message_srcdoc }}"></iframe>
 </div>
 <script src="{{ url_for('static', filename='js/message-frame.js') }}"></script>
+<script src="{{ url_for('static', filename='js/message-status.js') }}"></script>
 {% endblock %}
 
 {% block scripts %}
 const MESSAGE_ID = '{{ message.id }}';
-let messageStatus = {
-    is_read: false,
-    has_read_later: false
-};
-let autoMarkAsReadTimeout = null;
+// Read/Read-Later state and the auto-mark timer live in message-status.js,
+// reached through initMessageStatus / refreshMessageStatus / getMessageStatus
+// / cancelAutoMarkAsRead. Keeping them there is what makes the "never act on
+// a status we did not receive" rule testable (KI-04).
 let navContext = null;
 
 // Get CSRF token from meta tag
@@ -101,17 +101,17 @@ async function apiPost(url) {
 // on window 'load', leaving Back pointing home for a beat.
 document.addEventListener('DOMContentLoaded', initializeNavigation);
 
-// Load message status and auto-mark on full page load
-window.addEventListener('load', async function() {
-    await loadMessageStatus();
-
-    // Set up auto-mark as read after 3 seconds if currently unread
-    if (!messageStatus.is_read) {
-        autoMarkAsReadTimeout = setTimeout(async () => {
+// Load message status and auto-mark on full page load. The timer is armed
+// only when the status actually loaded AND said unread — a failed lookup must
+// not schedule a write to Gmail off a defaulted value.
+window.addEventListener('load', function() {
+    initMessageStatus({
+        messageId: MESSAGE_ID,
+        onAutoMark: async () => {
             await markAsRead(MESSAGE_ID);
-            await loadMessageStatus(); // Refresh button state
-        }, 3000);
-    }
+            await refreshMessageStatus();
+        }
+    });
 });
 
 // ============================================================================
@@ -246,78 +246,23 @@ function removeCurrentFromNavAndAdvance() {
 
 // Cancel auto-mark if user navigates away
 window.addEventListener('beforeunload', function() {
-    if (autoMarkAsReadTimeout) {
-        clearTimeout(autoMarkAsReadTimeout);
-    }
+    cancelAutoMarkAsRead();
 });
-
-// Load current message status from API
-async function loadMessageStatus() {
-    try {
-        const response = await fetch(`/api/message/${MESSAGE_ID}/status`);
-        const result = await response.json();
-
-        if (!result.success) {
-            console.error('Error loading status:', result.error);
-            return;
-        }
-
-        messageStatus = {
-            is_read: result.data.is_read,
-            has_read_later: result.data.has_read_later
-        };
-
-        updateButtonStates();
-    } catch (error) {
-        console.error('Error loading message status:', error);
-    }
-}
-
-// Update button text and styling based on current status
-function updateButtonStates() {
-    const readBtn = document.getElementById('toggleReadBtn');
-    const readBtnText = document.getElementById('readBtnText');
-    const readLaterBtn = document.getElementById('toggleReadLaterBtn');
-    const readLaterBtnText = document.getElementById('readLaterBtnText');
-
-    // Read/Unread button
-    if (messageStatus.is_read) {
-        readBtnText.textContent = 'Mark as Unread';
-        readBtn.classList.remove('btn-read');
-        readBtn.classList.add('btn-unread');
-    } else {
-        readBtnText.textContent = 'Mark as Read';
-        readBtn.classList.remove('btn-unread');
-        readBtn.classList.add('btn-read');
-    }
-    readBtn.disabled = false;
-
-    // Read Later button
-    if (messageStatus.has_read_later) {
-        readLaterBtnText.textContent = 'Remove from Read Later';
-        readLaterBtn.classList.remove('btn-add-label');
-        readLaterBtn.classList.add('btn-remove');
-    } else {
-        readLaterBtnText.textContent = 'Add to Read Later';
-        readLaterBtn.classList.remove('btn-remove');
-        readLaterBtn.classList.add('btn-add-label');
-    }
-    readLaterBtn.disabled = false;
-}
 
 // Toggle read/unread status
 document.getElementById('toggleReadBtn').addEventListener('click', async function() {
-    if (messageStatus.is_read) {
+    const status = getMessageStatus();
+    // The button is disabled until a status has actually loaded, so this is
+    // never reached on an unknown state.
+    if (!status) return;
+
+    if (status.is_read) {
         await markAsUnread(MESSAGE_ID);
     } else {
-        // Cancel auto-mark if user manually marks as read
-        if (autoMarkAsReadTimeout) {
-            clearTimeout(autoMarkAsReadTimeout);
-            autoMarkAsReadTimeout = null;
-        }
+        cancelAutoMarkAsRead();  // the user got there first
         await markAsRead(MESSAGE_ID);
     }
-    await loadMessageStatus();
+    await refreshMessageStatus();
 });
 
 // Delete button (replaces inline onclick, now blocked by CSP)
@@ -327,12 +272,15 @@ document.getElementById('deleteBtn').addEventListener('click', function() {
 
 // Toggle Read Later label
 document.getElementById('toggleReadLaterBtn').addEventListener('click', async function() {
-    if (messageStatus.has_read_later) {
+    const status = getMessageStatus();
+    if (!status) return;
+
+    if (status.has_read_later) {
         await removeFromReadLater(MESSAGE_ID);
     } else {
         await addToReadLater(MESSAGE_ID);
     }
-    await loadMessageStatus();
+    await refreshMessageStatus();
 });
 
 async function markAsRead(messageId) {

@@ -84,6 +84,7 @@ from flask import (
     url_for,
 )
 from flask_wtf.csrf import CSRFProtect
+from googleapiclient.errors import HttpError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager
@@ -92,6 +93,7 @@ from logger import AppLogger
 from config import Config, __version__ as APP_VERSION
 from exceptions import (
     GmailAppError,
+    GmailAPIError,
     ValidationError,
     AuthenticationError,
     ErrorMessages,
@@ -486,7 +488,7 @@ def _load_message_page(label_path: str, offset: int = 0) -> dict:
     the `next_offset`, and whether there is `more` beyond this chunk. Shared
     by the hierarchy page (offset 0) and the scroll fragment endpoint.
     """
-    messages = gmail_manager.get_label_messages(label_path, recursive=False)
+    messages = gmail_manager.get_label_messages(label_path)
     chunk = messages[offset : offset + Config.MESSAGES_PER_PAGE]
     summaries = gmail_manager.get_message_summaries(chunk) if chunk else []
     next_offset = offset + len(chunk)
@@ -653,7 +655,17 @@ def api_handler(func: Callable) -> Callable:
     def wrapper(*args, **kwargs):
         try:
             init_gmail()
-            return func(*args, **kwargs)
+            try:
+                return func(*args, **kwargs)
+            except HttpError as e:
+                # Gmail refused or failed the call, and the manager no longer
+                # swallows that into a false success (KI-01, KI-04). Translate
+                # it into the app's own hierarchy so there is ONE place that
+                # decides a status code: GmailAPIError already means 502.
+                # Gmail's own error text stays in the log, never in the
+                # response.
+                logger.error(f"Gmail API error in {func.__name__}: {e}")
+                raise GmailAPIError(ErrorMessages.API_ERROR, original_error=e) from e
         except AuthorizationRequired:
             return api_error("Authorization required. Please visit /authorize", 401)
         except ValidationError as e:
@@ -718,12 +730,10 @@ def delete_message(message_id):
 @app.route("/api/message/<message_id>/status", methods=["GET"])
 @api_handler
 def get_message_status(message_id):
-    """Get read status and Read Later label presence"""
-    is_unread = gmail_manager.check_message_read_status(message_id)
-    has_read_later = gmail_manager.check_message_has_label(
-        message_id, Config.READ_LATER_LABEL
+    """Get read status and Read Later label presence, from one Gmail fetch."""
+    return api_success(
+        gmail_manager.get_message_status(message_id, Config.READ_LATER_LABEL)
     )
-    return api_success({"is_read": not is_unread, "has_read_later": has_read_later})
 
 
 @app.route("/api/mark-unread/<message_id>", methods=["POST"])

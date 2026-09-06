@@ -9,7 +9,7 @@ from the ROADMAP index; the record lives in [CHANGELOG.md](../CHANGELOG.md).
 IDs are never reused.
 
 Every entry below came from the first external review of this repository
-(2026-09-04). None has been fixed yet.
+(2026-09-04).
 
 ## Severity
 
@@ -25,120 +25,6 @@ looks like in isolation. Security defects compound: a disclosure that reads as
 cosmetic becomes the first step of a chain, and the cost of being wrong about
 one is not symmetric with the cost of fixing it. This floor overrides the
 descriptions above.
-
----
-
-<a id="ki-01"></a>
-
-## KI-01 — Single-message actions report success when Gmail rejected them
-
-**Severity:** High
-**Where:** [app.py:655-701](../app.py#L655-L701), [gmail_manager.py:1011-1032](../gmail_manager.py#L1011-L1032)
-**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
-
-### What happens
-
-`_modify_message()` catches every exception and reports the outcome as a
-boolean:
-
-```python
-    def _modify_message(self, message_id, operation_name, api_call) -> bool:
-        try:
-            api_call()
-            self._invalidate_caches(message_id)
-            return True
-        except Exception as e:
-            self.logger.error(f"Error {operation_name}: {e}")
-            return False
-```
-
-All five single-message routes discard that boolean:
-
-```python
-@app.route("/api/mark-read/<message_id>", methods=["POST"])
-@api_handler
-def mark_read(message_id):
-    gmail_manager.mark_as_read(message_id)
-    return api_success()
-```
-
-The same shape is in `mark_unread`, `add_read_later`, `remove_read_later` and
-`delete_message`. `add_label()` and `remove_label()` also return `False`
-without raising when the label name cannot be resolved to an id.
-
-The `@retry_with_backoff()` decorator on those manager methods cannot help
-either: `_modify_message` catches the exception before the decorator can see
-it, so a one-off 429, 503 or timeout fails immediately instead of retrying.
-
-### Example scenario
-
-You open a newsletter and click Delete. Gmail returns a 503. The manager logs
-the error and returns `False`; the route answers `{"success": true}`; the
-client removes the card and navigates back to the folder. The message is still
-there on the next load, and nothing said the delete failed.
-
-### Notes for a fix
-
-Two changes that belong in the same pass:
-
-1. Let `_modify_message` re-raise, so `@retry_with_backoff` sees transient
-   failures and `@api_handler` maps a final failure to a 502. That restores the
-   retry contract [CLAUDE.md](../CLAUDE.md) describes.
-2. Have the routes surface the failure, either through that exception or by
-   reading the boolean and answering `api_error(...)`.
-
-Bulk operations already report per-message outcomes, so only the
-single-message paths need work. Route tests inject `FakeGmailManager`
-(`tests/conftest.py`); a failing variant of it is the natural regression net,
-and all five endpoints need a failure-path test. Same root cause as
-[KI-02](#ki-02) and [KI-04](#ki-04) — fixing all three together is one
-coherent change.
-
----
-
-<a id="ki-02"></a>
-
-## KI-02 — A failure to list messages renders as an empty folder
-
-**Severity:** High
-**Where:** [gmail_manager.py:695-783](../gmail_manager.py#L695-L783)
-**Source:** gpt-5.6-sol — repo review, workflow adoption
-
-### What happens
-
-`get_label_messages()` converts every failure into an empty result:
-
-```python
-        except Exception as e:
-            self.logger.error(f"Error fetching messages: {e}")
-            return []
-```
-
-Expired authorization, a 403, a timeout, a malformed response — all become
-`[]`. The hierarchy page then renders "No folders or emails at this level",
-which is exactly what a genuinely empty label looks like. As in
-[KI-01](#ki-01), the `@retry_with_backoff()` decorator on the method never
-sees the exception, so nothing is retried.
-
-### Example scenario
-
-The refresh token has been revoked. You open Media Archive/Tech. Instead of
-being sent to `/authorize`, you see an empty folder and conclude your mail is
-gone. The only evidence is a line in the Cloud Run log.
-
-### Example scenario, second form
-
-Gmail returns a transient 500 halfway through the `nextPageToken` walk of a
-3,000-message label. The messages already collected are discarded and the
-folder shows as empty, rather than showing the partial result or retrying.
-
-### Notes for a fix
-
-Return `[]` only for a confirmed missing label — `get_label_id()` already
-answers that question separately. Let API failures propagate so
-`@retry_with_backoff` retries them and `page_handler` can render a real error.
-If a partial result is worth keeping, return what was collected plus an
-explicit "incomplete" flag rather than silently truncating.
 
 ---
 
@@ -545,59 +431,6 @@ already follows this pattern; `@page_handler`'s generic message is the model.
 The route is deliberately outside the decorator because it must work before
 Gmail is initialized, so the fix is local to the `except` block.
 
-<a id="ki-04"></a>
-
-## KI-04 — A failed status lookup is reported as "read, not saved"
-
-**Severity:** Medium
-**Where:** [gmail_manager.py:1201-1234](../gmail_manager.py#L1201-L1234), [app.py:676-684](../app.py#L676-L684)
-**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
-
-### What happens
-
-`_get_message_labels()` returns an empty list on any failure:
-
-```python
-        except Exception as e:
-            self.logger.error(f"Error fetching message labels: {e}")
-            return []
-```
-
-Both callers read absence as a definite answer:
-
-```python
-    def check_message_read_status(self, message_id):
-        label_ids = self._get_message_labels(message_id)
-        return "UNREAD" in label_ids          # -> False: "already read"
-
-    def check_message_has_label(self, message_id, label_name):
-        ...
-        return label_id in label_ids          # -> False: "not in Read Later"
-```
-
-`GET /api/message/<id>/status` therefore answers
-`{"is_read": true, "has_read_later": false}` on a network failure, which is
-indistinguishable from the real state. The route also calls
-`_get_message_labels` twice — once per field — so the two answers can come
-from different snapshots even when both succeed.
-
-### Example scenario
-
-You open a message you had saved to Read Later. The status call hits a
-transient Gmail error. The page offers "Add to Read Later" instead of
-"Remove", so clicking it re-adds a label the message already has, and the
-read/unread toggle points the wrong way.
-
-### Notes for a fix
-
-Fetch the labels once and derive both fields from that response, and let
-failures propagate so `@api_handler` returns 502. Then check what
-`templates/message.html` does when the status call fails — it should leave the
-buttons in their server-rendered state rather than defaulting them. Same root
-cause as [KI-01](#ki-01) and [KI-02](#ki-02).
-
----
-
 <a id="ki-07"></a>
 
 ## KI-07 — Legacy-encoded and attachment-backed bodies render blank
@@ -973,6 +806,21 @@ For the API side, parse the body with `request.get_json(silent=True)` and raise
 `ValidationError` when it is `None` or not a dict, and validate each id as a
 hex string in `validate_message_ids` before anything downstream can choke on
 it. `api_handler` should let `HTTPException` through rather than swallowing it.
+
+**Transport failures below `HttpError` also land here.** The KI-01/KI-02/KI-04
+phase gave `api_handler` a clause translating a `googleapiclient` `HttpError`
+into `GmailAPIError` (502), but an exhausted `socket.timeout`, `ssl.SSLError`,
+`ConnectionError` or other `OSError` escapes `@retry_with_backoff` and still
+falls through to the generic 500. So a Gmail outage reports 502 when it
+answers with a status line and 500 when the connection simply dies, which is
+an inconsistency in the same failure mode. Widening that clause to
+`except (HttpError, OSError)` catches all of them — `SSLError`, `TimeoutError`
+and `ConnectionError` are all `OSError` subclasses — but it would also relabel
+genuinely local I/O errors as "Gmail API error occurred", so decide the
+message and the boundary together with the 404 mapping above rather than
+separately.
+
+**Source (this note):** gpt-5.6-sol — phase review, KI-01/KI-02/KI-04 phase
 
 ---
 

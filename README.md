@@ -234,7 +234,10 @@ GmailReadLaterApp/
 ├── static/
 │   ├── manifest.json      # PWA manifest
 │   ├── css/style.css      # All styling
-│   ├── js/message-management.js  # Selection mode, bulk actions, sorting, grouping
+│   ├── js/                # message-management.js (selection mode, bulk
+│   │                      # actions, sorting, grouping), message-frame.js
+│   │                      # (iframe sizing), message-status.js (message
+│   │                      # page read/Read-Later state)
 │   └── icons/             # PWA icons
 ├── tests/                 # pytest suite (Gmail API faked at the HTTP boundary)
 │   └── js/                # vitest suite (jsdom)

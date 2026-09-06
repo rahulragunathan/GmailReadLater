@@ -65,11 +65,28 @@ Example:
 Internal Architecture:
     Message Modification Pattern:
         Single-message modifications (mark read/unread, add/remove label,
-        delete) use the `_modify_message()` wrapper which executes the API
-        call, invalidates caches, and handles errors consistently. Bulk
-        modifications use `bulk_modify()` (batchModify) and
-        `bulk_delete_messages()` (trash via the batch endpoint), which
-        invalidate caches once per operation via `_invalidate_bulk()`.
+        delete) use the `_modify_message()` wrapper, which executes the API
+        call and invalidates caches. It does NOT swallow errors: a failure
+        propagates so `@retry_with_backoff` can retry a transient one and the
+        route can report a persistent one as 502 rather than reporting
+        success for a write Gmail refused. On the failure path it always
+        drops this message's cache entries, and drops the shared label counts
+        too unless the status was a definitive rejection
+        (DEFINITIVE_REJECTION_STATUSES) — anything else may have been applied
+        before the response was lost. Bulk modifications use `bulk_modify()`
+        (batchModify) and `bulk_delete_messages()` (trash via the batch
+        endpoint), which report per-message outcomes and invalidate caches
+        once per operation via `_invalidate_bulk()`.
+
+    Reads That Can Fail:
+        `get_label_messages()`, `_get_message_labels()`,
+        `get_message_status()` and `get_message_details()` raise instead of
+        returning an empty result, because an empty result is a legitimate
+        answer that a caller cannot tell apart from a failure.
+        `get_label_messages()` still returns [] for a label holding no
+        messages, and for one that does not exist (`get_label_id()`
+        establishes that separately) — what it no longer does is return []
+        because the API call failed.
 
     Batched Reads:
         Multi-item reads (summaries, label counts) collect cache misses and
@@ -94,6 +111,7 @@ from email.utils import parsedate_to_datetime
 from typing import List, Dict, Optional, Callable, Any, Tuple
 from functools import wraps
 from logger import AppLogger
+from exceptions import ErrorMessages, NotFoundError
 from googleapiclient.errors import HttpError
 import ssl
 import socket
@@ -117,6 +135,11 @@ MAX_PAGE_SIZE = 500  # Gmail API max per request
 # (~10-15): 40-wide batches produced per-item 429 "Too many concurrent
 # requests for user" errors in production, so stay at 10.
 BATCH_CHUNK_SIZE = 10
+# Statuses that mean Gmail definitively rejected a write, so no message and no
+# label count changed. Used to decide whether a failed single-message write
+# has to evict the shared label counts. 408 is deliberately absent: a timed-out
+# request may still have been applied.
+DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404})
 
 
 # HTML sanitization configuration for email content
@@ -879,95 +902,64 @@ class GmailManager:
 
     @retry_with_backoff()
     def get_label_messages(
-        self, label_name: str, recursive: bool = False, max_results: int = None
+        self, label_name: str, max_results: int = None
     ) -> List[Dict]:
         """
-        Get messages from a label, optionally including all descendant labels.
+        Get messages from one label, walking nextPageToken to the end.
 
         Args:
             label_name: Name of the label to fetch messages from
-            recursive: If True, also fetch messages from all child labels
             max_results: Maximum number of messages to return (None for all messages)
 
         Returns:
-            List of message objects (contains 'id' and 'threadId')
+            List of message objects (contains 'id' and 'threadId'). Empty only
+            when the label itself does not exist.
+
+        Raises:
+            Whatever the Gmail call raises. Returning [] on error made a failed
+            listing look exactly like an empty label, and hid the failure from
+            @retry_with_backoff so nothing was retried. (KI-02)
         """
-        # If recursive, collect from this label and all descendants
-        if recursive:
-            all_labels = self.get_labels()
-            relevant_labels = [label_name]
-
-            # Find all descendant labels
-            for label in all_labels:
-                if label["type"] == "user" and label["name"].startswith(
-                    label_name + "/"
-                ):
-                    relevant_labels.append(label["name"])
-
-            # Collect messages from all relevant labels
-            all_messages = []
-            seen_ids = set()
-
-            for lbl_name in relevant_labels:
-                messages = self.get_label_messages(
-                    lbl_name, recursive=False, max_results=None
-                )
-                for msg in messages:
-                    if msg["id"] not in seen_ids:
-                        all_messages.append(msg)
-                        seen_ids.add(msg["id"])
-
-                        # Stop if we've reached max_results
-                        if max_results is not None and len(all_messages) >= max_results:
-                            return all_messages[:max_results]
-
-            return all_messages if max_results is None else all_messages[:max_results]
-
-        # Non-recursive: fetch only from this specific label
         label_id = self.get_label_id(label_name)
         if not label_id:
             return []
 
-        try:
-            messages = []
-            page_token = None
+        messages = []
+        page_token = None
 
-            while True:
-                page_size = (
-                    MAX_PAGE_SIZE
-                    if max_results is None
-                    else min(MAX_PAGE_SIZE, max_results - len(messages))
+        while True:
+            page_size = (
+                MAX_PAGE_SIZE
+                if max_results is None
+                else min(MAX_PAGE_SIZE, max_results - len(messages))
+            )
+
+            results = (
+                self.service.users()
+                .messages()
+                .list(
+                    userId="me",
+                    labelIds=[label_id],
+                    maxResults=page_size,
+                    pageToken=page_token,
                 )
+                .execute()
+            )
 
-                results = (
-                    self.service.users()
-                    .messages()
-                    .list(
-                        userId="me",
-                        labelIds=[label_id],
-                        maxResults=page_size,
-                        pageToken=page_token,
-                    )
-                    .execute()
-                )
+            page_messages = results.get("messages", [])
+            messages.extend(page_messages)
 
-                page_messages = results.get("messages", [])
-                messages.extend(page_messages)
+            # Check if we should continue pagination
+            page_token = results.get("nextPageToken")
+            if not page_token:
+                break
 
-                # Check if we should continue pagination
-                page_token = results.get("nextPageToken")
-                if not page_token:
-                    break
+            # Stop if we've reached max_results
+            if max_results is not None and len(messages) >= max_results:
+                messages = messages[:max_results]
+                break
 
-                # Stop if we've reached max_results
-                if max_results is not None and len(messages) >= max_results:
-                    messages = messages[:max_results]
-                    break
-
-            return messages
-        except Exception as e:
-            self.logger.error(f"Error fetching messages: {e}")
-            return []
+        return messages
 
     @retry_with_backoff()
     def get_message_details(self, message_id: str, use_cache: bool = True) -> Dict:
@@ -1194,9 +1186,23 @@ class GmailManager:
         label_map = self.get_label_map()
         return [label_map.get(lid, lid) for lid in label_ids]
 
+    def _require_label_id(self, label_name: str) -> str:
+        """
+        Resolve a label name to its id, raising if there is no such label.
+
+        Returning None here used to make add_label/remove_label answer False
+        without raising, which the routes then reported as success — the
+        message never got the label and nothing said so. (KI-01)
+        """
+        label_id = self.get_label_id(label_name)
+        if not label_id:
+            self.logger.error(f"No such label: {label_name}")
+            raise NotFoundError(ErrorMessages.LABEL_NOT_FOUND)
+        return label_id
+
     def _modify_message(
         self, message_id: str, operation_name: str, api_call: Callable
-    ) -> bool:
+    ) -> None:
         """
         Generic wrapper for message modification operations.
 
@@ -1205,25 +1211,42 @@ class GmailManager:
             operation_name: Human-readable name for logging (e.g., "mark as read")
             api_call: Callable that performs the Gmail API operation
 
-        Returns:
-            True if successful, False otherwise
+        Raises:
+            Whatever the Gmail call raises. There is deliberately no
+            catch-all: a transient failure must reach @retry_with_backoff on
+            the calling method, and a persistent one must reach the route so
+            it answers 502 instead of {"success": true} for a write Gmail
+            refused. (KI-01)
         """
         try:
             api_call()
+        except HttpError as e:
+            # Either way this message's cached copy is untrustworthy. Whether
+            # the SHARED label counts are still good depends on why the call
+            # failed, and only a definitive rejection lets us keep them.
+            #
+            # The set is a whitelist, not "any 4xx": 408 is a client-error
+            # status for a request that timed out, so the write may well have
+            # landed, and an unfamiliar 4xx (409, 412, 423, ...) says nothing
+            # either way. Anything not listed falls through to the ambiguous
+            # branch, which costs one refetch rather than serving a stale
+            # count.
+            definitive = e.resp.status in DEFINITIVE_REJECTION_STATUSES
+            self._invalidate_caches(message_id, clear_label_counts=not definitive)
+            raise
+        except Exception:
+            # A timeout or connection error says nothing about whether Gmail
+            # applied the change, so treat it as ambiguous too.
             self._invalidate_caches(message_id)
-            self.logger.debug(f"Successfully {operation_name} for message {message_id}")
-            return True
-        except Exception as e:
-            self.logger.error(f"Error {operation_name}: {e}")
-            return False
+            raise
+        self._invalidate_caches(message_id)
+        self.logger.debug(f"Successfully {operation_name} for message {message_id}")
 
     @retry_with_backoff()
-    def remove_label(self, message_id: str, label_name: str) -> bool:
-        label_id = self.get_label_id(label_name)
-        if not label_id:
-            return False
+    def remove_label(self, message_id: str, label_name: str) -> None:
+        label_id = self._require_label_id(label_name)
 
-        return self._modify_message(
+        self._modify_message(
             message_id,
             f"removing label '{label_name}'",
             lambda: self.service.users()
@@ -1233,8 +1256,8 @@ class GmailManager:
         )
 
     @retry_with_backoff()
-    def mark_as_read(self, message_id: str) -> bool:
-        return self._modify_message(
+    def mark_as_read(self, message_id: str) -> None:
+        self._modify_message(
             message_id,
             "marking as read",
             lambda: self.service.users()
@@ -1244,8 +1267,8 @@ class GmailManager:
         )
 
     @retry_with_backoff()
-    def delete_message(self, message_id: str) -> bool:
-        return self._modify_message(
+    def delete_message(self, message_id: str) -> None:
+        self._modify_message(
             message_id,
             "deleting",
             lambda: self.service.users()
@@ -1356,9 +1379,9 @@ class GmailManager:
         return sorted(children, key=lambda x: x["short_name"])
 
     @retry_with_backoff()
-    def mark_as_unread(self, message_id: str) -> bool:
+    def mark_as_unread(self, message_id: str) -> None:
         """Mark a message as unread"""
-        return self._modify_message(
+        self._modify_message(
             message_id,
             "marking as unread",
             lambda: self.service.users()
@@ -1368,13 +1391,11 @@ class GmailManager:
         )
 
     @retry_with_backoff()
-    def add_label(self, message_id: str, label_name: str) -> bool:
+    def add_label(self, message_id: str, label_name: str) -> None:
         """Add a label to a message"""
-        label_id = self.get_label_id(label_name)
-        if not label_id:
-            return False
+        label_id = self._require_label_id(label_name)
 
-        return self._modify_message(
+        self._modify_message(
             message_id,
             f"adding label '{label_name}'",
             lambda: self.service.users()
@@ -1392,32 +1413,46 @@ class GmailManager:
             message_id: The Gmail message ID
 
         Returns:
-            List of label IDs, or empty list on error
+            List of label IDs
+
+        Raises:
+            Whatever the Gmail call raises. Returning [] on error used to make
+            a failed lookup indistinguishable from "read, and not saved to
+            Read Later". (KI-04)
         """
-        try:
-            message = (
-                self.service.users()
-                .messages()
-                .get(userId="me", id=message_id, format="minimal")
-                .execute()
-            )
-            return message.get("labelIds", [])
-        except Exception as e:
-            self.logger.error(f"Error fetching message labels: {e}")
-            return []
+        message = (
+            self.service.users()
+            .messages()
+            .get(userId="me", id=message_id, format="minimal")
+            .execute()
+        )
+        return message.get("labelIds", [])
 
-    def check_message_read_status(self, message_id: str) -> bool:
-        """Check if message is unread. Returns True if unread, False if read"""
-        label_ids = self._get_message_labels(message_id)
-        return "UNREAD" in label_ids
+    def get_message_status(self, message_id: str, label_name: str) -> Dict[str, bool]:
+        """
+        Read status and label presence for a message, from ONE fetch.
 
-    def check_message_has_label(self, message_id: str, label_name: str) -> bool:
-        """Check if message has a specific label"""
-        label_id = self.get_label_id(label_name)
-        if not label_id:
-            return False
+        Both fields come from the same label list so they cannot describe
+        different snapshots — the route used to ask twice, once per field.
+
+        Args:
+            message_id: The Gmail message ID
+            label_name: Label whose presence to report (e.g. "Read Later")
+
+        Returns:
+            {"is_read": bool, "has_read_later": bool}
+
+        Raises:
+            Whatever the Gmail call raises.
+        """
         label_ids = self._get_message_labels(message_id)
-        return label_id in label_ids
+        # A label that does not exist is a true "no", not a swallowed failure:
+        # the message cannot carry a label Gmail does not have.
+        wanted_id = self.get_label_id(label_name)
+        return {
+            "is_read": "UNREAD" not in label_ids,
+            "has_read_later": wanted_id in label_ids,
+        }
 
     def get_message_summaries(self, messages: List[Dict]) -> List[Dict]:
         """

@@ -7,6 +7,61 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-09-06 — Failures reported as failures
+
+### Fixed
+
+- Single-message actions no longer report success when Gmail rejected them
+  (KI-01). `_modify_message()` caught every exception and returned `False`,
+  which all five routes discarded, so a failed delete answered
+  `{"success": true}` and the card disappeared from a folder that still held
+  the message. The wrapper now lets the failure through: a transient error
+  reaches `@retry_with_backoff` and is retried, and a persistent one reaches
+  the route as a 502. `add_label()` and `remove_label()` raise `NotFoundError`
+  (404) when the label name cannot be resolved, instead of returning `False`.
+- A failure to list a label's messages no longer renders as an empty folder
+  (KI-02). `get_label_messages()` converted every exception into `[]`, which
+  is exactly what a genuinely empty label looks like, and hid the error from
+  the retry decorator. An empty list now means what it says — a label with no
+  messages, or no such label — and an API failure raises instead, so the page
+  shows a real error. (A revoked
+  token still reaches that error page rather than redirecting to
+  `/authorize`; re-authorizing on credential failure is
+  [KI-17](docs/KNOWN_ISSUES.md#ki-17).)
+- A failed status lookup is no longer reported as "read, not saved" (KI-04).
+  `_get_message_labels()` returned `[]` on any error, which both callers read
+  as a definite answer. The new `get_message_status()` derives both fields
+  from one fetch — the route previously asked Gmail twice, so the two answers
+  could describe different snapshots — and lets failures surface as a 502.
+- The message page no longer marks a message as read after a status lookup
+  that failed. The auto-mark timer ran off a defaulted `is_read: false`, so a
+  failed lookup silently wrote to Gmail three seconds later. The timer is now
+  armed only when the status actually loaded and reported the message unread,
+  and a failed load or refresh labels both toggles "Status unavailable" and
+  leaves them disabled rather than leaving them clickable with stale state.
+
+### Changed
+
+- Gmail failures reaching an API route are translated into the existing
+  `GmailAPIError` (502) instead of falling through to the generic 500
+  handler, so one exception class decides that status code. This covers
+  `HttpError`; non-HTTP transport failures still return 500, which
+  [KI-17](docs/KNOWN_ISSUES.md#ki-17) tracks with the rest of the status
+  mapping.
+- A failed single-message write now keeps the shared label counts only when
+  Gmail definitively rejected it (400, 401, 403, 404), since nothing changed
+  and evicting every label's counts would only amplify refetches during an
+  outage. Every other failure — 5xx, 429, a 408 timeout, a dropped
+  connection — may have been applied before the response was lost, so the
+  counts are dropped rather than served stale.
+- `get_label_messages()` lost its `recursive` parameter and the descendant-
+  walking branch behind it. Nothing had ever called it with `recursive=True`,
+  and once failures propagate, its self-call would have nested one retry loop
+  inside another — up to 16 requests against a single failing child label.
+- The message page's status logic moved from an inline script in
+  `templates/message.html` to `static/js/message-status.js`, where it is
+  covered by the vitest suite.
+
 ## [1.1.5] - 2026-09-06 — Dependency alerts cleared
 
 ### Security
@@ -310,7 +365,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...HEAD
+[1.1.6]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...v1.1.3
