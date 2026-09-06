@@ -256,6 +256,13 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 - **Default branch**: `main`, unprotected. A phase lands by local merge
   (phase-workflow path A), then a `v<version>` tag. The repo allows merge,
   squash and rebase, and does not auto-delete branches.
+- **Deploy is the last release step.** After the tag and branch cleanup,
+  redeploy to Cloud Run from a clean `main` — the command and its caveats are
+  in
+  [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md#redeploying-after-code-changes).
+  Then load the site and read the footer: it must show the version just
+  tagged. Until that deploy runs, the release exists in git alone and the
+  running app is the previous version.
 - **Version**: `config.py` holds `__version__`, exposed to templates as
   `app_version` and rendered in the footer of every page. Cutting a
   `CHANGELOG.md` release means bumping it in the same commit —

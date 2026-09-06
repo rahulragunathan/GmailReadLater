@@ -7,6 +7,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-09-06 — Deploy in the release process
+
+### Changed
+
+- A Cloud Run deploy is now the last step of the release process, after the
+  tag and branch cleanup, and the footer version is how the deploy is
+  verified. Documented in
+  [CLAUDE.md](CLAUDE.md#repository-conventions) and
+  [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md#redeploying-after-code-changes),
+  with the warning that `--source .` ships the working directory rather than
+  the tag.
+
 ## [1.1.3] - 2026-09-06 — Version in the footer
 
 ### Added
@@ -269,7 +281,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...v1.1.1
