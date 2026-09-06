@@ -14,7 +14,7 @@ Every entry below came from the first external review of this repository
 ## Severity
 
 | Level | Means |
-|-------|-------|
+| ------- | ------- |
 | **Critical** | Loses or corrupts data, or sends wrong information to real recipients. |
 | **High** | Silently produces a wrong result, or reports success without doing the work. |
 | **Medium** | Wrong under conditions the operator can notice or work around. |
@@ -29,6 +29,7 @@ descriptions above.
 ---
 
 <a id="ki-01"></a>
+
 ## KI-01 — Single-message actions report success when Gmail rejected them
 
 **Severity:** High
@@ -96,6 +97,7 @@ coherent change.
 ---
 
 <a id="ki-02"></a>
+
 ## KI-02 — A failure to list messages renders as an empty folder
 
 **Severity:** High
@@ -141,6 +143,7 @@ explicit "incomplete" flag rather than silently truncating.
 ---
 
 <a id="ki-05"></a>
+
 ## KI-05 — Plain-text message bodies are parsed as HTML
 
 **Severity:** High
@@ -166,7 +169,7 @@ thing as HTML. So characters that were literal text in the email become markup.
 
 A plain-text email contains the line:
 
-```
+```text
 Reply to <alice@example.com> if a < b and see <img src="https://tracker.example/pixel.gif">
 ```
 
@@ -193,6 +196,7 @@ regression case. Related: [KI-06](#ki-06) and
 ---
 
 <a id="ki-06"></a>
+
 ## KI-06 — Email URLs can still reach the app's own origin
 
 **Severity:** High
@@ -249,6 +253,7 @@ trades a working feature for a partial fix.
 ---
 
 <a id="ki-12"></a>
+
 ## KI-12 — "Sign Out All Devices" can silently revert
 
 **Severity:** High
@@ -323,6 +328,7 @@ one whose `load` returns junk.
 ---
 
 <a id="ki-13"></a>
+
 ## KI-13 — Re-authorization races the credential refresh
 
 **Severity:** High
@@ -364,6 +370,7 @@ less coverage than it looks. Write the concurrency test first.
 ---
 
 <a id="ki-14"></a>
+
 ## KI-14 — The OAuth account check has no network timeout
 
 **Severity:** High
@@ -405,6 +412,7 @@ use it, and removes the duplication at the same time.
 ---
 
 <a id="ki-15"></a>
+
 ## KI-15 — The auth gate can be enabled while session cookies stay non-Secure
 
 **Severity:** High
@@ -420,6 +428,7 @@ applies no such check to `SECURE_COOKIES`, which defaults to `False`:
 ```python
     SECURE_COOKIES = os.getenv("SECURE_COOKIES", "False").lower() == "true"
 ```
+
 ```python
 app.config["SESSION_COOKIE_SECURE"] = Config.SECURE_COOKIES
 ```
@@ -446,6 +455,7 @@ enforceable rather than something to work around by unsetting the gate.
 ---
 
 <a id="ki-18"></a>
+
 ## KI-18 — The local token file is written non-atomically and world-readable
 
 **Severity:** High
@@ -500,6 +510,7 @@ explicit `os.chmod(self.path, 0o600)` — which also tightens an existing
 ---
 
 <a id="ki-21"></a>
+
 ## KI-21 — A missing credentials file returns HTTP 200 and discloses its path
 
 **Severity:** High
@@ -535,6 +546,7 @@ The route is deliberately outside the decorator because it must work before
 Gmail is initialized, so the fix is local to the `except` block.
 
 <a id="ki-04"></a>
+
 ## KI-04 — A failed status lookup is reported as "read, not saved"
 
 **Severity:** Medium
@@ -587,6 +599,7 @@ cause as [KI-01](#ki-01) and [KI-02](#ki-02).
 ---
 
 <a id="ki-07"></a>
+
 ## KI-07 — Legacy-encoded and attachment-backed bodies render blank
 
 **Severity:** Medium
@@ -642,6 +655,7 @@ a canned windows-1252 message is a direct regression test.
 ---
 
 <a id="ki-08"></a>
+
 ## KI-08 — The label list never expires
 
 **Severity:** Medium
@@ -700,6 +714,7 @@ and `gmail_manager`; match it.
 ---
 
 <a id="ki-09"></a>
+
 ## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried
 
 **Severity:** Medium
@@ -757,6 +772,7 @@ existing ones. Worth checking while in there.
 ---
 
 <a id="ki-10"></a>
+
 ## KI-10 — Offset pagination rescans the label and can skip or duplicate messages
 
 **Severity:** Medium
@@ -812,6 +828,7 @@ complete one.
 ---
 
 <a id="ki-11"></a>
+
 ## KI-11 — Select All past 100 messages makes every bulk action fail
 
 **Severity:** Medium
@@ -858,6 +875,7 @@ what these controls should act on in the first place.
 ---
 
 <a id="ki-16"></a>
+
 ## KI-16 — Label names containing URL delimiters produce broken links
 
 **Severity:** Medium
@@ -871,6 +889,7 @@ Label names are concatenated straight into `href`:
 ```html
         <a href="/hierarchy/{{ crumb.path }}">{{ crumb.name }}</a>
 ```
+
 ```html
         <a href="/hierarchy/{{ child.name }}" class="folder-card">
 ```
@@ -899,6 +918,7 @@ the route tests.
 ---
 
 <a id="ki-17"></a>
+
 ## KI-17 — Not-found and bad-request conditions are reported as 500
 
 **Severity:** Medium
@@ -957,6 +977,7 @@ it. `api_handler` should let `HTTPException` through rather than swallowing it.
 ---
 
 <a id="ki-19"></a>
+
 ## KI-19 — An in-flight read can repopulate the cache after a write invalidates it
 
 **Severity:** Low
@@ -991,6 +1012,7 @@ costs more than the symptom.
 ---
 
 <a id="ki-20"></a>
+
 ## KI-20 — Auto-mark-as-read waits for every remote image
 
 **Severity:** Low

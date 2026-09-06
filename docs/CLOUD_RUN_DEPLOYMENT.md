@@ -22,7 +22,7 @@ client, create a Web one in the same project against the same consent screen
    - `http://127.0.0.1:5000/oauth2callback`
 3. Download the JSON and replace the local `credentials.json` with it.
 4. Delete the local `token.json` and sign in once locally
-   (`python app.py` → http://127.0.0.1:5000). Tokens are
+   (`python app.py` → <http://127.0.0.1:5000>). Tokens are
    per-client, so the old Desktop-client token cannot be refreshed by the
    new client.
 

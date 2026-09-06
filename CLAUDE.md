@@ -32,7 +32,7 @@ pip install -r requirements-dev.txt
 
 ## Project Structure
 
-```
+```text
 ├── app.py              # Flask routes and API endpoints
 ├── gmail_manager.py    # Core Gmail API operations, caching, retries
 ├── gmail_auth.py       # OAuth 2.0 authentication flow
@@ -63,7 +63,7 @@ pip install -r requirements-dev.txt
 ## Key Files
 
 | File | Purpose |
-|------|---------|
+| ------ | --------- |
 | `app.py` | All HTTP routes, API endpoints, OAuth routes, error handling |
 | `gmail_manager.py` | Gmail API wrapper: fetching, parsing, labels, caching |
 | `gmail_auth.py` | Web-based OAuth flow with dynamic redirect URIs, credential storage, token refresh |
@@ -74,7 +74,7 @@ pip install -r requirements-dev.txt
 
 Create `.env` from `.env.example`:
 
-```
+```dotenv
 FLASK_SECRET_KEY=your-secret-key
 FLASK_DEBUG=True
 MEDIA_ARCHIVE_LABEL=Media Archive
@@ -91,13 +91,16 @@ Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT
 ## Code Patterns
 
 ### API Response Format
+
 All API endpoints return:
+
 ```json
 {"success": true, "data": {...}}
 {"success": false, "error": "message"}
 ```
 
 ### Security
+
 - **CSRF Protection**: Flask-WTF with session-based tokens (no expiration)
 - **Email body isolation**: the sanitized body renders inside a sandboxed
   `srcdoc` iframe (`templates/message.html`), not inline in the app's document.
@@ -136,13 +139,16 @@ All API endpoints return:
 - **Thread-safe Gmail transport**: every `HttpRequest` gets a fresh `AuthorizedHttp` via `requestBuilder` (httplib2 is not thread-safe under gunicorn threads); token refreshes are lock-serialized and written back to the token store via `_wrap_credentials_refresh`
 
 ### Decorators Used
+
 - `@app.route()` - Flask routing
 - `@api_handler` - Standardized API error handling and Gmail initialization (JSON routes)
 - `@page_handler` - Gmail init + error handling for HTML page routes (redirects to `/authorize` when auth is needed, generic error page otherwise)
 - `@retry_with_backoff()` - Exponential backoff for transient failures (5xx, 429, network errors)
 
 ### Caching
+
 Multi-level TTL-based caching via `CacheStore` class in `gmail_manager.py`:
+
 - `_message_cache` - Full message details
 - `_summary_cache` - Message summaries (metadata only, no body)
 - `_label_details_cache` - Label counts (messagesTotal, messagesUnread)
@@ -155,7 +161,9 @@ invisible until the process restarts — see
 Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True)` after any email modification. Single-message operations handle this via the `_modify_message()` wrapper; bulk operations (`bulk_modify()`, `bulk_delete_messages()`) invalidate per-message caches and clear label counts **once** after the whole operation.
 
 ### Gmail API Batching
+
 Multi-item reads go through the Gmail batch HTTP endpoint instead of one request per item:
+
 - `_execute_batch(keyed_requests)` executes up to `BATCH_CHUNK_SIZE` (10 — Gmail runs batch items concurrently and caps per-user concurrency) requests per HTTP round-trip, returning per-item `(response, exception)` pairs; a failed item never fails the batch. `_batched_fetch()` re-batches per-item 429/5xx failures with backoff before degrading.
 - `get_message_summaries()` and `_get_label_details_many()` batch their cache misses this way.
 - Bulk label changes use the native `users().messages().batchModify()` API (single call, up to 1000 ids). Bulk trash sends individual `trash()` calls through the batch endpoint (Gmail has no bulk trash; `batchDelete` is permanent deletion and must never be used).
@@ -163,28 +171,34 @@ Multi-item reads go through the Gmail batch HTTP endpoint instead of one request
 Automatic cleanup: `CacheStore` removes expired entries every 10 set operations.
 
 ### Error Handling
+
 Custom exceptions in `exceptions.py` map to HTTP status codes:
+
 - `ValidationError` → 400
 - `AuthenticationError` → 401
 - `NotFoundError` → 404
 - `GmailAPIError` → 502
 
 ### JavaScript Architecture
+
 `message-management.js` uses IIFE module pattern:
+
 - Private state encapsulated in `MessageManager` closure
 - Public API: `initialize()`, `callApi()`, `getCSRFToken()`
 - Global aliases for template compatibility: `initializeMessageManagement()`, `callApi()`, `getCSRFToken()`
 
 ## Development Process
+
 When making changes to the codebase:
 
 1. **Make your code changes** - Edit the necessary files
 2. **Format code** - Run Black formatter on all modified files:
+
    ```bash
    black *.py tests/*.py
    ```
-3. Update the docstrings and documentation for the application. 
 
+3. Update the docstrings and documentation for the application.
 
 ## Important Notes
 
@@ -211,7 +225,7 @@ npm test                # JavaScript (vitest + jsdom); npm install first
 - Dev dependencies: `pip install -r requirements-dev.txt` (Python);
   `npm install` (JS).
 
-Manual browser verification at http://127.0.0.1:5000 remains the end-to-end check before each phase is committed.
+Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end check before each phase is committed.
 
 ## OAuth Routes
 
@@ -221,16 +235,19 @@ Manual browser verification at http://127.0.0.1:5000 remains the end-to-end chec
 ## Common Tasks
 
 ### Adding a new API endpoint
+
 1. Add route in `app.py` with `@app.route()` and `@api_handler()` decorators
 2. Return `{"success": True, "data": ...}` or raise an exception
 
 ### Adding Gmail functionality
+
 1. Add method to `GmailManager` class in `gmail_manager.py`
 2. Use `@retry_with_backoff()` decorator for API calls; for multi-item reads, batch cache misses through `_execute_batch()` in `BATCH_CHUNK_SIZE` chunks
 3. For single-message modifications, use `_modify_message()` wrapper which handles cache invalidation automatically; for bulk modifications use `bulk_modify()` (batchModify) or `bulk_delete_messages()` (trash via batch endpoint)
 4. For read-only operations, cache results using the appropriate `CacheStore`
 
 ### Modifying email counts display
+
 - Counts come from `_get_label_details_many()` in `gmail_manager.py` (batched, cached)
 - Hierarchy view renders counts in `templates/hierarchy.html`
 

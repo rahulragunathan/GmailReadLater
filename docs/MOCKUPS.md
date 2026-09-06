@@ -4,7 +4,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 
 ## Page 1: Home - Browse Options
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │  Gmail Read Later                                    Home    │
 └─────────────────────────────────────────────────────────────┘
@@ -27,6 +27,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ```
 
 **Features:**
+
 - Two large navigation cards
 - Click Media Archive for hierarchical navigation
 - Click Read Later for flat email list
@@ -36,7 +37,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 
 ## Page 2: Hierarchical Navigation - Media Archive
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │  Gmail Read Later                                    Home    │
 └─────────────────────────────────────────────────────────────┘
@@ -72,6 +73,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ```
 
 **Features:**
+
 - Breadcrumb navigation (clickable at each level)
 - Sub-folders displayed first with email counts
 - Emails at current level shown below
@@ -84,7 +86,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 
 ## Page 3: Email List with Controls
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │  Gmail Read Later                                    Home    │
 └─────────────────────────────────────────────────────────────┘
@@ -135,6 +137,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ```
 
 **Features:**
+
 - Sorting dropdown with order toggle
 - Group by sender button
 - Select mode toggle (shows/hides checkboxes)
@@ -150,7 +153,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 
 ## Page 4: Grouped by Sender View
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │  Gmail Read Later                                    Home    │
 └─────────────────────────────────────────────────────────────┘
@@ -198,6 +201,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ```
 
 **Features:**
+
 - Emails grouped by sender
 - Collapsible sender sections (expanded by default)
 - Toggle button (− to collapse, + to expand)
@@ -209,7 +213,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 
 ## Page 5: Message View - Full Email
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │  Gmail Read Later                                    Home    │
 └─────────────────────────────────────────────────────────────┘
@@ -254,6 +258,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ```
 
 **Features:**
+
 - Dynamic toggle buttons based on current state
 - If unread: "Mark as Read" button (auto-marks after 3 seconds)
 - If read: "Mark as Unread" button
@@ -268,7 +273,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 
 ## Bulk Action Bar (Detail View)
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │                    FIXED AT BOTTOM OF SCREEN                 │
 │                                                              │
@@ -282,6 +287,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ```
 
 **Features:**
+
 - Fixed position at bottom of screen
 - Slides up when emails are selected
 - Hides when no selection
@@ -296,6 +302,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 ## Color Scheme
 
 **Primary Colors:**
+
 - **Blue (#4285f4)**: Primary actions, links, branding, unread indicator
 - **Green (#34a853)**: Mark as Read, success states
 - **Orange (#f9ab00)**: Remove from Read Later
@@ -303,6 +310,7 @@ This document shows what each page of the Gmail Read Later App looks like.
 - **Gray (#5f6368)**: Secondary text, read emails
 
 **UI Elements:**
+
 - White cards with subtle shadows
 - Light gray background (#f5f5f5)
 - Smooth hover transitions
@@ -317,16 +325,19 @@ This document shows what each page of the Gmail Read Later App looks like.
 The app is fully responsive:
 
 **Desktop (1200px+):**
+
 - Multi-column folder/email grids
 - Side-by-side controls
 - Full navigation visible
 
 **Tablet (768px - 1199px):**
+
 - 2-column grids
 - Stacked controls
 - Full functionality preserved
 
 **Mobile (< 768px):**
+
 - Single column layout
 - Stacked controls
 - Full-width buttons
@@ -337,6 +348,7 @@ The app is fully responsive:
 ## User Flow
 
 ### Media Archive Flow
+
 1. **Home** → Click "Browse Media Archive"
 2. **Hierarchy root** → See top-level folders
 3. **Navigate folders** → Click to go deeper
@@ -347,6 +359,7 @@ The app is fully responsive:
 8. **Breadcrumbs** → Navigate back to any level
 
 ### Read Later Flow
+
 1. **Home** → Click "Browse Read Later"
 2. **Email list** → See all Read Later emails
 3. **Sort/Group** → Organize as needed
@@ -359,24 +372,28 @@ The app is fully responsive:
 ## Interactive Elements
 
 **Hover Effects:**
+
 - Cards lift/slide on hover
 - Buttons darken on hover
 - Links change opacity
 - Controls highlight on hover
 
 **Click Feedback:**
+
 - Confirmation dialogs for destructive actions
 - Success/failure alerts with summaries
 - Loading states on buttons
 - Smooth transitions
 
 **Navigation:**
+
 - Browser back button works
 - Breadcrumb navigation
 - Persistent navigation bar
 - Deep linking to specific labels
 
 **State Management:**
+
 - Read/unread visual indicators
 - Selection state preserved
 - Sort/group preferences kept in sessionStorage, per label

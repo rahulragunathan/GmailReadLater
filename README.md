@@ -10,7 +10,7 @@ app-level auth gate restricts it to one Google account.
 ## Documentation
 
 | Document | Description |
-|----------|-------------|
+| ---------- | ------------- |
 | [Gmail API Setup](docs/GMAIL_SETUP.md) | Google Cloud project, OAuth client, labels |
 | [Architecture](docs/ARCHITECTURE.md) | System design, diagram, component overview |
 | [Cloud Run Deployment](docs/CLOUD_RUN_DEPLOYMENT.md) | Deploying to GCP, auth gate, token storage |
@@ -65,7 +65,7 @@ The app reads two label trees, named by `MEDIA_ARCHIVE_LABEL` and
 
 **Media Archive** — nested labels, `/` separated, of any depth:
 
-```
+```text
 Media Archive
 ├── Media Archive/Environment
 │   ├── Media Archive/Environment/Inside Climate News
@@ -131,7 +131,7 @@ python3 -c "import secrets; print(secrets.token_hex(32))"
 
 Paste the output into `.env` as `FLASK_SECRET_KEY`, then set the label names:
 
-```
+```dotenv
 FLASK_SECRET_KEY=<the generated key>
 FLASK_DEBUG=True
 MEDIA_ARCHIVE_LABEL=Media Archive
@@ -212,7 +212,7 @@ safe zone so launchers that crop to a circle do not clip it.
 
 ## Project structure
 
-```
+```text
 GmailReadLaterApp/
 ├── app.py                 # Flask routes, API endpoints, OAuth routes, auth gate
 ├── gmail_auth.py          # Web OAuth 2.0 flow, credential storage, token refresh

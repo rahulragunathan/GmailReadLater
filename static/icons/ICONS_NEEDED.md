@@ -5,7 +5,7 @@ Create the following PNG icon files in this folder for the PWA to work properly.
 ## Required Icons
 
 | Filename | Size | Purpose |
-|----------|------|---------|
+| ---------- | ------ | --------- |
 | `icon-72.png` | 72x72 | Android legacy |
 | `icon-96.png` | 96x96 | Android legacy |
 | `icon-128.png` | 128x128 | Chrome Web Store |
@@ -19,10 +19,12 @@ Create the following PNG icon files in this folder for the PWA to work properly.
 ## Minimum Required
 
 At minimum, you need these two for the PWA install prompt to work:
+
 - `icon-192.png` (192x192)
 - `icon-512.png` (512x512)
 
 For Apple devices, also create:
+
 - `icon-180.png` (180x180)
 
 ## Design Tips
@@ -47,5 +49,6 @@ done
 ```
 
 Or use an online tool like:
-- https://realfavicongenerator.net/
-- https://www.pwabuilder.com/imageGenerator
+
+- <https://realfavicongenerator.net/>
+- <https://www.pwabuilder.com/imageGenerator>

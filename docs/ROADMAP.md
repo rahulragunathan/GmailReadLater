@@ -4,7 +4,7 @@
 level. It does not describe what shipped or how the code works today.
 
 | Looking for | Read |
-|-------------|------|
+| ------------- | ------ |
 | Detail on an open bug | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
 | Detail on a candidate enhancement | [ENHANCEMENTS.md](ENHANCEMENTS.md) |
 | Detail on an open question | [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md) |
@@ -53,7 +53,7 @@ Most severe first. Anything security-related is rated at least High. Severity
 definitions and full detail in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 | ID | Issue | Severity |
-|----|-------|----------|
+| ---- | ------- | ---------- |
 | [KI-01](KNOWN_ISSUES.md#ki-01) | Single-message actions report success when Gmail rejected them | High |
 | [KI-02](KNOWN_ISSUES.md#ki-02) | A failure to list messages renders as an empty folder | High |
 | [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | High |
@@ -81,7 +81,7 @@ Highest priority first, security-related items at least High. Priority
 definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
 | ID | Enhancement | Priority | Effort |
-|----|-------------|----------|--------|
+| ---- | ------------- | ---------- | -------- |
 | [ENH-02](ENHANCEMENTS.md#enh-02) | Clear the npm dev-dependency alerts and stop them recurring | High | ~30 minutes |
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
@@ -95,7 +95,7 @@ security-related questions ahead of the rest within each kind. Kind definitions
 and the reasoning behind each in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 | ID | Question | Kind |
-|----|----------|------|
+| ---- | ---------- | ------ |
 | [UNK-01](OPEN_QUESTIONS.md#unk-01) | Should the list controls act on the whole label, or on what is loaded? | Decision |
 | [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification · Security |
 | [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification · Security |

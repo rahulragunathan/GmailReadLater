@@ -20,7 +20,7 @@ with the drawio skill's `validate.py` / `render_png.py`).
 ## Components
 
 | Component | File | Responsibility |
-|-----------|------|----------------|
+| ----------- | ------ | ---------------- |
 | Flask routes | `app.py` | Page routes (hierarchy, message view), JSON API (single + bulk operations), CSRF protection, standardized `{"success": ...}` responses, lazy Gmail initialization |
 | Gmail manager | `gmail_manager.py` | All Gmail API access: batched reads, bulk writes, retries with exponential backoff, TTL caching, HTML sanitization (bleach) |
 | OAuth | `gmail_auth.py` | Web-based OAuth 2.0 flow (PKCE), account verification on callback, automatic token refresh, thread-safe per-request Gmail transport |
@@ -45,8 +45,8 @@ with the drawio skill's `validate.py` / `render_png.py`).
    per-item 429s.)
 5. Jinja renders the folder page server-side.
 
-A 100-message folder therefore costs about 13 HTTP round-trips cold (labels
-+ counts batch + list + 10 summary batches) instead of 100+. Warm, the
+A 100-message folder therefore costs about 13 HTTP round-trips cold
+(labels + counts batch + list + 10 summary batches) instead of 100+. Warm, the
 summaries and counts come from cache, but the `messages.list` walk is not
 cached and repeats on every page load and every scroll fetch — see
 [KI-10](KNOWN_ISSUES.md#ki-10).

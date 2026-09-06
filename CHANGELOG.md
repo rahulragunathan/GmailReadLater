@@ -7,6 +7,20 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-09-06 — Markdown lint clean
+
+### Fixed
+
+- Every Markdown file in the repository now passes `markdownlint-cli2` against
+  the global config: blank lines around headings, lists and fenced blocks, a
+  language on every fence, bare URLs wrapped in angle brackets, and table
+  delimiter rows in one consistent compact style. 195 findings across 11 files,
+  none of which changed a sentence.
+- One finding was a real rendering defect rather than style. In
+  `docs/ARCHITECTURE.md` a wrapped line began `+ counts batch + list …`, which
+  Markdown parses as a list item, so the sentence broke mid-paragraph into a
+  stray bullet. Reflowed so the `+` no longer starts a line.
+
 ## [1.1.1] - 2026-09-06 — Login-alert documentation
 
 ### Added
@@ -234,7 +248,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...v1.0.2
