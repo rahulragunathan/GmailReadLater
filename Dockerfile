@@ -1,5 +1,5 @@
 # Gmail Read Later App — Cloud Run container
-FROM python:3.13-slim
+FROM python:3.14-slim
 
 WORKDIR /app
 
