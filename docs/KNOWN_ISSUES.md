@@ -140,80 +140,6 @@ explicit "incomplete" flag rather than silently truncating.
 
 ---
 
-<a id="ki-03"></a>
-## KI-03 — Email `class` and `id` attributes drive the app's own CSS
-
-**Severity:** High
-**Where:** [gmail_manager.py:180-190](../gmail_manager.py#L180-L190), [static/css/style.css:842-857](../static/css/style.css#L842-L857)
-**Source:** gpt-5.6-sol — repo review, workflow adoption
-
-### What happens
-
-The sanitizer allows `class` and `id` on every element:
-
-```python
-ALLOWED_ATTRIBUTES = {
-    "*": ["class", "id", "style", "title", "dir", "lang"],
-    ...
-}
-```
-
-The sanitized body is rendered into the app's own document, so those class
-names select the app's own stylesheet. `.loading-overlay.active` is a
-full-screen, fixed, `z-index: 9999` panel:
-
-```css
-.loading-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: rgba(0, 0, 0, 0.5);
-    display: none;
-    z-index: 9999;
-}
-
-.loading-overlay.active {
-    display: flex;
-}
-```
-
-Verified against the running sanitizer — the payload passes through untouched:
-
-```
->>> sanitize_html('<div class="loading-overlay active"><h1>Session expired. Sign in again.</h1></div>')
-'<div class="loading-overlay active"><h1>Session expired. Sign in again.</h1></div>'
-```
-
-No JavaScript is involved, so the CSP nonce does not help. `id` survives too,
-so an email can also plant an element that `document.getElementById` finds
-before the real one.
-
-### Example scenario
-
-Someone sends a newsletter containing a `loading-overlay active` div holding a
-convincing "Your session expired — sign in again" panel with a link to their
-own site. Opening the message covers the whole app with it. The URL bar still
-shows your own domain, which is the part that makes it work.
-
-### Notes for a fix
-
-The clean fix is [ENH-01](ENHANCEMENTS.md#enh-01): render the body in a
-sandboxed iframe, where email markup cannot reach the app's stylesheet or its
-DOM at all. That closes this and [KI-06](#ki-06) together.
-
-Until then, dropping `class` and `id` from `ALLOWED_ATTRIBUTES["*"]` is a
-one-line mitigation. It costs some newsletter styling — senders that style by
-class already lose it, because `<style>` blocks are stripped — so the loss is
-mostly inline-styled markup that references classes it no longer has. Prefixing
-or namespacing app CSS instead is more work for the same result.
-
-Add a regression test asserting that a body carrying an app class name comes
-back without it, or is confined to the iframe.
-
----
-
 <a id="ki-05"></a>
 ## KI-05 — Plain-text message bodies are parsed as HTML
 
@@ -267,47 +193,58 @@ regression case. Related: [KI-06](#ki-06) and
 ---
 
 <a id="ki-06"></a>
-## KI-06 — Relative image URLs in email make the browser call the app
+## KI-06 — Email URLs can still reach the app's own origin
 
 **Severity:** High
-**Where:** [gmail_manager.py:201-229](../gmail_manager.py#L201-L229)
-**Source:** gpt-5.6-sol — repo review, workflow adoption
+**Where:** [gmail_manager.py](../gmail_manager.py) (`_img_attribute_allowed`, `sanitize_html`)
+**Source:** gpt-5.6-sol — repo review, workflow adoption; rescoped in the sandboxed-iframe phase
 
 ### What happens
 
-The sanitizer keeps `img` `src` values without checking their shape. Verified:
+The email body renders in a `srcdoc` iframe. A `srcdoc` document resolves URLs
+against the **parent's** base URL and, carrying `allow-same-origin`, holds the
+parent's origin — so a URL naming the app is a same-origin request and the
+session cookie goes with it. Opening a message is enough to fire it.
 
-```
->>> sanitize_html('<img src="/authorize"><img src="/hierarchy/Media%20Archive">')
-'<img src="/authorize"><img src="/hierarchy/Media%20Archive">'
-```
+The sandboxed-iframe phase closed the easy half: `_img_attribute_allowed`
+requires an `img` `src` to
+be an absolute `http(s)` URL, which drops `/authorize` and protocol-relative
+`//host/path`. Two routes remain open.
 
-Rendered in the app's own document, those resolve to the app's origin and are
-fetched with the session cookie attached. `javascript:` URLs are correctly
-rejected — bleach drops the attribute — so this is about same-origin
-navigation, not script execution.
+**An absolute URL naming the app's own origin.** The predicate asks only for a
+scheme, so `https://readlater.example/authorize` passes.
+
+**Any `url()` in CSS.** `<style>` blocks and inline styles pass through
+unparsed by design — that is the whole point of the iframe — so
+`background:url(/authorize)` or an absolute app URL inside a stylesheet is
+untouched by the sanitizer.
 
 ### Example scenario
 
-An email contains twenty `<img src="/authorize">` tags. Opening it fires
-twenty authenticated GETs to `/authorize`, each one creating a pending OAuth
-flow. The pending-flow map holds ten and evicts the oldest
-([ENH-03](ENHANCEMENTS.md#enh-03)), so the owner's own sign-in, if one is in
-flight, is evicted and fails. Images pointing at `/hierarchy/<label>` instead
-trigger a burst of expensive Gmail-backed page renders.
+An email carries ten `<img>` tags whose `src` is the app's own
+`https://<host>/authorize`. Opening it fires ten authenticated GETs, each
+creating a pending OAuth flow. The pending-flow map holds ten and evicts the
+oldest ([ENH-03](ENHANCEMENTS.md#enh-03)), so an in-flight sign-in is evicted
+and fails. A CSS `background:url(/hierarchy/Media%20Archive)` does the same
+through a channel the `src` predicate never sees.
 
 ### Notes for a fix
 
-[ENH-01](ENHANCEMENTS.md#enh-01) closes this: inside a sandboxed iframe
-without `allow-same-origin`, a relative URL no longer resolves to the app's
-origin with the app's cookies.
+The remaining half needs an **origin-aware** URL policy, not a scheme check:
+reject any URL whose host matches the app's own (`APP_BASE_URL`, or
+`request.host` when it is unset). That is a small change to
+`_img_attribute_allowed`, but it makes the sanitizer configuration-dependent,
+which it currently is not — decide whether that coupling is acceptable.
 
-Standalone, pass a callable to bleach's `attributes` for `img` `src` and
-reject anything that is not an absolute `http(s)` URL to another host. Note
-that blocking relative URLs is also what
-[ENH-04](ENHANCEMENTS.md#enh-04) would do as a side effect. The app already
-404s junk `/message/<id>` requests from relative email URLs, which is the same
-problem seen from the other end.
+CSS `url()` is the harder half and cannot be fixed without parsing the CSS this
+design deliberately does not parse. The realistic options are to accept it, or
+to pair it with [ENH-04](ENHANCEMENTS.md#enh-04), which has to walk CSS `url()`
+anyway to block remote images. Bundling the two is the sensible route: one CSS
+URL policy serving both privacy and same-origin protection.
+
+Note that removing `allow-same-origin` from the sandbox is **not** an option —
+`static/js/message-frame.js` reads `contentDocument` to size the frame, so that
+trades a working feature for a partial fix.
 
 ---
 

@@ -99,7 +99,34 @@ All API endpoints return:
 
 ### Security
 - **CSRF Protection**: Flask-WTF with session-based tokens (no expiration)
-- **XSS Prevention**: email HTML sanitized with bleach in `gmail_manager.py` (`sanitize_html`); `<style>`/`<script>` blocks stripped, and inline `style=` attributes are sanitized (not dropped) via a `bleach[css]` `CSSSanitizer` so safe newsletter styling survives
+- **Email body isolation**: the sanitized body renders inside a sandboxed
+  `srcdoc` iframe (`templates/message.html`), not inline in the app's document.
+  Scope isolation therefore comes from the browser's document boundary, not
+  from parsing CSS — an email's selectors physically cannot match app chrome.
+  Because of that, `<style>` blocks and inline `style=` declarations pass
+  through **unfiltered** for newsletter fidelity
+  (`_PassthroughCSSSanitizer`). `<script>` is still stripped before bleach, and
+  bleach still applies the tag/attribute allowlist behind the sandbox.
+  - **The sandbox invariant**: `allow-same-origin allow-popups
+    allow-popups-to-escape-sandbox`, and **never `allow-scripts`**.
+    `allow-same-origin` is required, not incidental — `message-frame.js` reads
+    `contentDocument` to size the frame, so removing it silently breaks
+    auto-height.
+  - **Links** are rewritten by `_LinkTargetFilter` to `target="_blank"
+    rel="noopener noreferrer"`, overwriting whatever the email asked for. An
+    escaped-sandbox tab would otherwise keep a `window.opener` handle on a
+    frame that is same-origin with the app — enough to navigate the app's own
+    tab to a phishing page. Fragment-only and href-less anchors are left alone,
+    so a newsletter's table of contents still scrolls.
+  - **`img src`** must be an absolute `http(s)` URL (`_img_attribute_allowed`),
+    which drops relative and protocol-relative URLs. Do **not** add `data` to
+    bleach's `protocols`: it would also permit `<a href="data:text/html,…">`,
+    which an escaped-sandbox tab would execute.
+  - **The bleach `Cleaner` is built per call.** It owns a stateful html5lib
+    parser and is not thread-safe; sharing one across gunicorn's threads
+    corrupts the parse and can hand one message's body to another request.
+    Construction costs ~0.1 ms against a path that already waited on the Gmail
+    API. `test_sanitize_html_is_thread_safe` guards this.
 - **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
 - **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, `/logout`, and static files; the OAuth callback verifies which account was authorized *before* saving the token, validates OAuth `state` against the session (login-CSRF), and rotates the session on login
 - **Session lifecycle**: cookies are HttpOnly + SameSite=Lax (+ Secure when deployed) with a 7-day `PERMANENT_SESSION_LIFETIME`; on successful sign-in `session.clear()` rotates the session (drops any pre-login/attacker-seeded keys → fresh signed cookie, defeats fixation); `POST /logout` clears the session
@@ -305,8 +332,56 @@ passes raw CSS through, and `position:fixed`, `@import url(...)` and
 `expression(...)` all survive. Recovering class-based newsletter layout that
 way would need a hand-rolled tinycss2 sanitizer — parse the rules, filter
 declarations against bleach's property allowlist, recurse into `@media`, drop
-`@import`, `@font-face` and `url(...)` — which re-expands the sanitizer's
-attack surface for a partial fidelity gain. The chosen approach instead
-isolates email CSS behind a sandboxed `srcdoc` iframe, where the browser's own
-document boundary does the containment. See
-[docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).
+`@import`, `@font-face` and `url(...)`.
+
+The decisive objection is not the declarations, it is the **selectors**. A
+`<style>` block is a full stylesheet, so with the body rendered inline in the
+app's own document an email's selectors reach outside the body and restyle app
+chrome. Declaration filtering alone does not stop that; it also needs selector
+scoping, which is security-critical hand-written CSS parsing where every bug is
+a scope escape. The sandboxed iframe moves that guarantee onto the browser's
+document boundary, where it is free and unbreakable, which is why the whole
+tinycss2 workstream was dropped. See [CHANGELOG.md](CHANGELOG.md) for the
+release that carries it.
+
+### Two `<style>` sanitizer implementations that were tried and are unsafe
+
+Recorded because both look reasonable and neither must be retried.
+
+1. **Regex-stash the `<style>` span before bleach and reinsert it raw.** A
+   regex, not a parser, then defines the `<style>` boundary, and the reinserted
+   span bypasses bleach's tag and attribute stripping entirely.
+2. **Run `html.unescape()` over bleach's output.** This is a live sanitizer
+   bypass. bleach does not re-escape entities that were already in the source,
+   so an email containing
+   `<style>&lt;/style&gt;&lt;img src=x onerror=…&gt;</style>` has them decoded
+   into real markup — an `<img>`, `<form>` or `<meta http-equiv=refresh>` that
+   is not in `ALLOWED_TAGS`. It also corrupts valid CSS, turning an escaped
+   quote inside a `content:` declaration into a string-terminating one.
+
+The form that works sets `serializer.escape_rcdata = False`, which emits
+rawtext verbatim while still escaping ordinary text nodes. It is boundary-safe
+by construction: html5lib ends a rawtext element at the first literal
+`</style>`, so the text can never contain one and verbatim emission cannot
+break out.
+
+### `<base href>` to stop email URLs reaching the app — rejected
+
+Pointing the iframe's base at a dead host looked like a cheap way to stop
+relative URLs in email resolving against the app. It fails three ways: the
+app's CSP sets `base-uri 'self'`, which a `srcdoc` document inherits, so the
+browser rejects the href outright; it would break in-email fragment links and
+`url(#id)` references; and it does nothing about absolute URLs naming the app's
+own origin. The `img src` predicate in `sanitize_html` handles the relative
+case instead, and the rest remains open as KI-06.
+
+### Passing email CSS through unparsed — accepted risk
+
+In a script-less sandbox this is a deliberate trade, not an oversight.
+`url()` in CSS can fetch a remote image, which is a tracking channel — but a
+parallel one to `<img>`, which the app already permits and which is tracked
+separately as ENH-04. CSS-selector exfiltration is inert here, because the
+iframe document contains only the attacker's own email: there is no session
+token, CSRF token or app state rendered inside it to steal. Overlay and
+clickjacking attempts are confined to the frame's own rectangle, and
+pathological CSS costs one tab in a single-user app.

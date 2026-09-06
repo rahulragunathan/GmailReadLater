@@ -234,6 +234,23 @@ class TestCspNonce:
         csp = client.get("/").headers.get("Content-Security-Policy", "")
         assert "'unsafe-inline'" in self._directive(csp, "style-src")
 
+    def test_csp_declares_frame_src_self(self, app_module, fake_manager, client):
+        # Pins the policy shape only. It deliberately does NOT claim to prove
+        # the email iframe is permitted: a srcdoc document inherits this
+        # document's policy rather than being matched against frame-src, so
+        # this directive is declared for explicitness and gates nothing.
+        # Whether the frame actually renders is a manual check (UNK-06).
+        csp = client.get("/").headers.get("Content-Security-Policy", "")
+        assert "'self'" in self._directive(csp, "frame-src")
+
+    def test_frame_ancestors_still_blocks_others_framing_us(
+        self, app_module, fake_manager, client
+    ):
+        # frame-src and frame-ancestors are different directives; adding the
+        # former must not be mistaken for relaxing the latter.
+        csp = client.get("/").headers.get("Content-Security-Policy", "")
+        assert "'none'" in self._directive(csp, "frame-ancestors")
+
 
 class TestNoInlineEventHandlers:
     """Inline on*= handlers are blocked once unsafe-inline is dropped from

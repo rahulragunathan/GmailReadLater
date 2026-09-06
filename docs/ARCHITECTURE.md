@@ -107,8 +107,11 @@ Full runbook: [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
   fresh `AuthorizedHttp` transport via `requestBuilder` (with a socket
   timeout); token refreshes are lock-serialized and written back to the
   token store.
-- Email HTML is sanitized with bleach (allow-listed tags/attributes;
-  `<style>`/`<script>` stripped) before rendering.
+- Email HTML is sanitized with bleach (allow-listed tags/attributes,
+  `<script>` stripped) and then rendered inside a sandboxed `srcdoc` iframe.
+  The document boundary — not CSS parsing — isolates email styling from the
+  app, so `<style>` blocks and inline styles pass through for fidelity. The
+  sandbox omits `allow-scripts`, so anything bleach misses is inert.
 - CSRF tokens (Flask-WTF) required on all POST endpoints; internal
   exception detail is logged, never returned to the client.
 - `credentials.json` / `token.json` are git-ignored, local-only files.

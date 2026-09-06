@@ -7,6 +7,68 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-09-06 — Newsletter CSS via sandboxed iframe
+
+### Added
+
+- Newsletter CSS now survives (ENH-01). The email body renders inside a
+  sandboxed `srcdoc` iframe, so `<style>` blocks and inline styles pass through
+  and newsletters that lay out with CSS classes render as their authors
+  intended. Scope isolation comes from the browser's document boundary rather
+  than from parsing CSS, so no stylesheet sanitizer is needed.
+- `static/js/message-frame.js` sizes the iframe to its content, measuring the
+  taller of `body` and `documentElement` and re-measuring as late images
+  arrive. The applied height is capped: the frame is sized from content an
+  email controls, and without a ceiling `body{height:10000000px}` would make
+  the page ten million pixels tall.
+- Every email link is rewritten to `target="_blank" rel="noopener noreferrer"`,
+  overriding whatever the email asked for. The sandbox carries
+  `allow-popups-to-escape-sandbox`, so an opened tab would otherwise keep a
+  `window.opener` handle on a frame that is same-origin with the app — enough
+  to navigate the app's own tab to a phishing page. Fragment-only anchors are
+  left alone so a newsletter's table of contents still scrolls.
+- `frame-src 'self'` in the Content-Security-Policy, declared for
+  explicitness. It gates nothing: a `srcdoc` iframe inherits this document's
+  policy rather than being matched against `frame-src`.
+
+### Fixed
+
+- **KI-03** — email `class` and `id` attributes no longer select the app's own
+  CSS. Previously `<div class="loading-overlay active">` in a message rendered
+  a full-screen, fixed, `z-index: 9999` panel over the app with attacker
+  content inside it and the real URL still in the address bar. The iframe
+  document never loads the app's stylesheet, so those class names now match
+  nothing.
+- An `<img src>` must be an absolute `http(s)` URL. A `srcdoc` document
+  resolves relative URLs against the parent and, being same-origin, sends the
+  session cookie, so `<img src="/authorize">` in an email fired an
+  authenticated request at the app on open. This closes the relative and
+  protocol-relative half of **KI-06**; absolute URLs naming the app's own
+  origin and `url()` inside CSS remain open, and the entry is rescoped
+  accordingly rather than closed.
+
+### Changed
+
+- The bleach `Cleaner` is built per call rather than shared at module level. It
+  owns a stateful html5lib parser and is not thread-safe: across gunicorn's
+  eight threads a shared instance both crashed and returned one message's body
+  to another request. Construction measures ~0.1 ms against a path that has
+  already waited on the Gmail API.
+- Inline `style=` declarations pass through unfiltered instead of being checked
+  against bleach's property allowlist. A rogue `position: fixed` cannot escape
+  the frame, so the filtering bought nothing and cost newsletter fidelity.
+- Documentation: the `<style>`-stripping claims in `README.md`, `CLAUDE.md` and
+  `docs/ARCHITECTURE.md` are replaced by the iframe design, and `CLAUDE.md`
+  gains the sandbox invariant, the two rejected sanitizer implementations, the
+  rejected `<base href>` approach, and the accepted residual risk of passing
+  CSS through.
+
+### Removed
+
+- `docs/superpowers/`. Its design spec was the last backward-looking document
+  outside the CHANGELOG; its rationale now lives in `CLAUDE.md`, which keeps
+  one fact in one place.
+
 ## [1.0.2] - 2026-09-05 — Setup hygiene
 
 ### Changed
@@ -162,7 +224,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/rahulragunathan/GmailReadLaterApp/releases/tag/v1.0.0

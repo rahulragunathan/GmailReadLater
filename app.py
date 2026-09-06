@@ -217,6 +217,13 @@ def add_header(response):
     # because sanitized email bodies carry inline styles; img-src permits
     # https/data so those bodies still render; frame-ancestors blocks
     # clickjacking.
+    #
+    # frame-src 'self' is declared for explicitness only. A srcdoc iframe is
+    # governed by CSP inheritance from this document, not by a frame-src match
+    # against its about:srcdoc URL, so this directive does not gate email
+    # rendering in either direction — do not treat it as the control that
+    # makes the iframe work. frame-ancestors 'none' is a different directive
+    # and still applies: it stops others framing us.
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -225,6 +232,7 @@ def add_header(response):
         "img-src 'self' https: data:; "
         "style-src 'self' 'unsafe-inline'; "
         f"script-src 'self' 'nonce-{csp_nonce()}'; "
+        "frame-src 'self'; "
         "base-uri 'self'; "
         "object-src 'none'; "
         "frame-ancestors 'none'"
@@ -553,6 +561,34 @@ def hierarchy(label_path):
     )
 
 
+# Prepended to every email body before it goes into the iframe's srcdoc.
+# The email renders as a white "sheet of paper" regardless of how the app
+# itself is styled: emails assume a light background, and auto-darkening their
+# content is a lossy transform. img/table rules live here rather than in
+# style.css because the body is now its own document, which the app's
+# stylesheet cannot reach.
+MESSAGE_FRAME_PREAMBLE = (
+    "<style>"
+    "html,body{margin:0}"
+    "body{padding:16px;background:#fff;color:#111;"
+    "font-family:system-ui,-apple-system,sans-serif;word-wrap:break-word}"
+    "img{max-width:100%;height:auto}"
+    "table{max-width:100%}"
+    "</style>"
+)
+
+
+def build_message_srcdoc(body):
+    """Assemble the iframe srcdoc payload: base styling plus the sanitized body.
+
+    Built here rather than concatenated in the template because Jinja escapes
+    only the variable it interpolates. A preamble spliced into srcdoc="..."
+    inside the template would end the attribute at its first double quote.
+    One string, one autoescape.
+    """
+    return MESSAGE_FRAME_PREAMBLE + (body or "")
+
+
 @app.route("/message/<message_id>")
 @page_handler
 def view_message(message_id):
@@ -565,7 +601,11 @@ def view_message(message_id):
         logger.info(f"Rejecting non-Gmail message id: {message_id}")
         return render_template("error.html", error="Message not found."), 404
     message = gmail_manager.get_message_details(message_id)
-    return render_template("message.html", message=message)
+    return render_template(
+        "message.html",
+        message=message,
+        message_srcdoc=build_message_srcdoc(message.get("body")),
+    )
 
 
 # API helper functions

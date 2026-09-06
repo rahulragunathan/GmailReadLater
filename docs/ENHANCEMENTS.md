@@ -28,86 +28,6 @@ optional tidying just because nothing is broken yet.
 
 ---
 
-<a id="enh-01"></a>
-## ENH-01 — Render newsletter CSS inside a sandboxed iframe
-
-**Priority:** High · **Effort:** ~1 session
-**Where:** [gmail_manager.py](../gmail_manager.py) (`sanitize_html`), [templates/message.html](../templates/message.html), [static/js/](../static/js/) · **Regression net:** `tests/test_sanitize_html.py`
-
-### What it is
-
-`sanitize_html()` strips `<style>` blocks, so newsletters that lay out with CSS
-classes render as an unstyled left-aligned column. The fix is not to sanitize
-the CSS but to move the email into its own document: render the sanitized body
-into a sandboxed `srcdoc` iframe, where the browser's document boundary keeps
-email CSS away from the app's own chrome.
-
-With that isolation in place, `<style>` blocks and inline styles can pass
-through untouched, and only `<script>` and `on*=` handlers still need
-stripping.
-
-Four pieces of work:
-
-1. **Server** — allow `<style>`, pass inline CSS through, and stop bleach's
-   serializer escaping the CSS text.
-2. **Client** — `static/js/message-frame.js` to size the iframe to its content.
-3. **Wire-up** — the iframe in `templates/message.html`, its CSS, `frame-src
-   'self'` in the CSP, and a route test.
-4. **Docs** — README, ARCHITECTURE and its diagram, CLAUDE.md's Security
-   section, and CHANGELOG.
-
-### Why it matters
-
-This is the only open item that changes daily reading. Most of what the app is
-used for is newsletters, and a good share of them are laid out with CSS
-classes in a `<head><style>` block. Today those arrive as a wall of unstyled
-text.
-
-### Notes for the work
-
-**Server and client land together or not at all.** Passing `<style>` and
-arbitrary inline CSS through without the iframe is a security regression:
-email CSS would land in the app's own document and could restyle or overlay
-app chrome. There is a stale branch, `feature/sanitize-style-blocks`, that has
-only the server half committed. Do not merge or deploy it. Bring its work in
-uncommitted and redo the rest:
-
-```bash
-git restore --source=feature/sanitize-style-blocks -- gmail_manager.py tests/test_sanitize_html.py docs/superpowers/
-```
-
-**The serializer detail that took three attempts to get right.** Allowing
-`<style>` alone makes bleach's serializer escape `>` inside the block, so
-`a > span` becomes `a &gt; span` and child combinators break. Two rejected
-fixes: stashing `<style>` spans with a regex before bleach (a regex then
-defines the sanitizer boundary, and the CSS never passes through bleach), and
-running `html.unescape()` over bleach's output (a real bypass — entities
-already in the source such as `&lt;img onerror=...&gt;` are not re-escaped by
-bleach, so unescaping materializes live markup outside `ALLOWED_TAGS`). The
-form that works sets `_CLEANER.serializer.escape_rcdata = False` on a
-module-level `Cleaner`: html5lib ends rawtext at the first literal `</style>`,
-so verbatim emission cannot break out, and pre-existing entities stay escaped.
-The attribute exists on bleach 6.4.0's vendored serializer. Keep the
-regression tests for both bypass directions.
-
-**Links must still open.** `sandbox="allow-same-origin"` blocks popups and
-top-level navigation, so a clicked newsletter link would navigate the iframe
-itself, inside the app page. Add `allow-popups allow-popups-to-escape-sandbox`
-to the sandbox attribute and put `<base target="_blank" rel="noopener">` in
-the injected `srcdoc` preamble. Keep `allow-scripts` out.
-
-Manual checks: a class-laid-out newsletter renders centred; a link opens in a
-new tab; `frame-src` is right in devtools.
-
-The iframe also closes two open defects as a side effect:
-[KI-03](KNOWN_ISSUES.md#ki-03), where email `class` attributes drive the app's
-own CSS, and [KI-06](KNOWN_ISSUES.md#ki-06), where relative image URLs make the
-browser call the app. Both stop mattering once the body is in its own document.
-Related: [UNK-06](OPEN_QUESTIONS.md#unk-06) on how the isolation gets proved,
-[UNK-07](OPEN_QUESTIONS.md#unk-07) on unclosed `<style>` tags.
-
----
-
 <a id="enh-02"></a>
 ## ENH-02 — Clear the npm dev-dependency alerts and stop them recurring
 
@@ -247,10 +167,84 @@ access to link-local or private ranges.
 Option 1 is the version worth having if this is ever done. Setting
 `Referrer-Policy: no-referrer` is a one-line change worth making either way.
 
+**This must cover CSS, not just `<img>`.** The sandboxed iframe
+passes `<style>` blocks and inline styles through unparsed, so
+`background:url(...)`, `cursor:url(...)` and `@font-face` are all fetch points
+an `<img src>` rewrite never sees. CSS is also a *better* tracker than an image:
+a conditional rule reports client characteristics rather than just the open —
+
+```css
+@media (prefers-color-scheme: dark) { body { background: url(https://t/dark) } }
+@media (max-width: 700px)           { body { background: url(https://t/narrow) } }
+```
+
+each fetch telling the sender the reader's theme or viewport. An implementation
+that stops at `<img>` would leave the wider channel open while appearing to
+close the feature.
+
 ### Notes for the work
 
-`sanitize_html` already allow-lists attributes, so rewriting `src` is a small
-change there. The CSP would need `img-src` narrowing to match. Keep the
-placeholder's dimensions from the original `width`/`height` so the layout does
-not jump when images load. The same `src` filter closes
-[KI-06](KNOWN_ISSUES.md#ki-06), so the two are worth doing together.
+`sanitize_html` already allow-lists attributes and carries an `img` `src`
+predicate (`_img_attribute_allowed`), so rewriting `src` is a small change
+there. The CSP would need `img-src` narrowing to match. Keep the placeholder's
+dimensions from the original `width`/`height` so the layout does not jump when
+images load.
+
+The CSS half needs a URL policy applied to stylesheet and inline-style text,
+which is the one piece of CSS parsing the iframe design otherwise avoids. Since
+[KI-06](KNOWN_ISSUES.md#ki-06) needs to walk CSS `url()` for the same reason —
+to stop email URLs reaching the app's own origin — the two should be done as one
+pass with a single URL policy serving both privacy and same-origin protection.
+
+---
+
+<a id="enh-06"></a>
+## ENH-06 — Dark mode, with a sun/moon toggle
+
+**Priority:** Medium · **Effort:** ~half a session
+**Where:** [static/css/style.css](../static/css/style.css), [templates/base.html](../templates/base.html), [app.py](../app.py) · **Regression net:** `tests/js/`, `tests/test_security_hardening.py`
+**Source:** owner request during manual verification of the sandboxed-iframe phase, 2026-09-06
+
+### What it is
+
+The app has no dark mode at all. `:root` in `static/css/style.css` defines a
+single light palette and `body` is hardcoded to `#f5f5f5`; there is no
+`prefers-color-scheme` query, no `color-scheme` declaration, and no
+`data-theme` attribute anywhere in the CSS, templates or JavaScript.
+
+So this is not "add a toggle" — the toggle is the last step. The work is:
+
+1. A dark value for each of the ten `:root` custom properties, plus the
+   hardcoded `body` background.
+2. A theme mechanism: `data-theme="dark"` / `"light"` on the root element, with
+   `prefers-color-scheme` as the default when the attribute is absent. Define
+   the light palette on bare `:root` so nothing depends on a media query alone.
+3. Persistence in `localStorage`, applied before first paint so the page does
+   not flash light then switch.
+4. The control itself — a sun/moon button in the header in
+   `templates/base.html`, with an `aria-label` that reflects the current state.
+5. JS to drive it, in a nonced `<script>` block. The CSP has no
+   `'unsafe-inline'` for `script-src`, so an inline `on*=` handler will not run.
+
+### Why it matters
+
+It is a reading app, used for newsletters, often in the evening. Everything
+else in the interface is already themed through custom properties, so the
+palette work is mechanical rather than invasive.
+
+### Notes for the work
+
+**The email body is already handled and must stay that way.** The iframe
+preamble (`MESSAGE_FRAME_PREAMBLE` in `app.py`) pins the message to a white
+sheet regardless of how the app is styled, deliberately: emails assume a light
+background and auto-darkening their content is a lossy transform. Dark mode
+themes the chrome *around* the message. Do not extend theming into the iframe.
+
+Two things worth checking while in there. The `.loading-overlay` uses
+`rgba(0, 0, 0, 0.5)`, which reads differently against a dark ground. And
+`docs/MOCKUPS.md` documents the colour scheme — it will need the dark values
+alongside the light ones.
+
+A browser-level check is not needed; a jsdom test can assert that the toggle
+flips `data-theme` and that the choice survives a reload, which is the whole
+behaviour.

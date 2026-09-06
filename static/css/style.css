@@ -292,34 +292,24 @@ main {
     background: #3367d6;
 }
 
+/* The card wraps the iframe. Padding moved into the frame's own preamble
+   (MESSAGE_FRAME_PREAMBLE in app.py), because the email is its own document
+   now and nothing in this stylesheet can reach inside it. That isolation is
+   the whole point: an email's selectors cannot match the app's chrome.
+   overflow:hidden clips the frame's square corners to the card radius. */
 .message-body {
     background: var(--background);
     border-radius: 8px;
-    padding: 24px;
     box-shadow: var(--shadow);
     border: 1px solid var(--border-color);
-    overflow-x: auto;
+    overflow: hidden;
 }
 
-.message-body img {
-    max-width: 100%;
-    height: auto;
-}
-
-/* Keep full-width + cell padding (many newsletters rely on a full-width outer
-   table whose inner align="center" cell centers the content, and on some cell
-   padding for breathing room), but DON'T draw cell borders: forcing borders
-   drew a visible grid of "boxes" over what are really layout tables. The
-   email's own inline styles (preserved by the CSS sanitizer) still win over
-   these. */
-.message-body table {
+.message-body-frame {
+    display: block;
     width: 100%;
-    border-collapse: collapse;
-}
-
-.message-body table td,
-.message-body table th {
-    padding: 8px;
+    min-height: 200px;
+    border: 0;
 }
 
 .empty-state {
