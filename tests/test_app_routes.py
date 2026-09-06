@@ -3,6 +3,8 @@
 import html as html_lib
 import re
 
+import pytest
+
 
 def test_index_redirects_to_authorize_when_auth_needed(app_module, client, monkeypatch):
     monkeypatch.setattr(app_module, "service", None)
@@ -198,3 +200,85 @@ def test_sign_out_button_is_title_case(app_module, fake_manager, client, monkeyp
     body = response.get_data(as_text=True)
     assert ">Sign Out</button>" in body
     assert ">Sign out</button>" not in body
+
+
+def gmail_http_error(status=503, message="backend error"):
+    """A real googleapiclient HttpError, as a live Gmail outage would raise.
+
+    Deliberately not a bare RuntimeError: api_handler's pre-existing catch-all
+    already turns any exception into a 500, so a generic one would let the
+    502-mapping tests pass with the HttpError clause reverted.
+    """
+    import json as json_lib
+
+    import httplib2
+    from googleapiclient.errors import HttpError
+
+    return HttpError(
+        httplib2.Response({"status": status}),
+        json_lib.dumps({"error": {"message": message}}).encode(),
+    )
+
+
+SINGLE_MESSAGE_ENDPOINTS = [
+    "/api/mark-read/m1",
+    "/api/mark-unread/m1",
+    "/api/add-read-later/m1",
+    "/api/remove-read-later/m1",
+    "/api/delete/m1",
+]
+
+
+@pytest.mark.parametrize("endpoint", SINGLE_MESSAGE_ENDPOINTS)
+def test_ki_01_single_message_routes_report_gmail_failure(
+    fake_manager, client, endpoint
+):
+    # KI-01. Fails if the route answers 200 {"success": true} for a write
+    # Gmail rejected, and fails if it answers the pre-existing generic 500
+    # instead of 502 (which is what makes this discriminate the new
+    # HttpError clause in api_handler).
+    fake_manager.raises = gmail_http_error()
+    response = client.post(endpoint)
+    assert response.status_code == 502
+    body = response.get_json()
+    assert body["success"] is False
+    # Generic message only: Gmail's own error text never reaches the client.
+    assert "backend error" not in body["error"]
+
+
+def test_ki_01_missing_label_is_reported_as_404(fake_manager, client):
+    # A label that cannot be resolved is a 404, not a 502 or a silent success.
+    from exceptions import ErrorMessages, NotFoundError
+
+    fake_manager.raises = NotFoundError(ErrorMessages.LABEL_NOT_FOUND)
+    response = client.post("/api/add-read-later/m1")
+    assert response.status_code == 404
+    assert response.get_json()["success"] is False
+
+
+def test_ki_04_status_route_reports_failure(fake_manager, client):
+    # KI-04. Fails if a failed lookup answers 200 with fabricated fields,
+    # which the page reads as "already read, not in Read Later".
+    fake_manager.raises = gmail_http_error()
+    response = client.get("/api/message/m1/status")
+    assert response.status_code == 502
+    assert response.get_json()["success"] is False
+
+
+def test_ki_02_hierarchy_renders_error_when_listing_fails(fake_manager, client):
+    # KI-02. Fails if a listing failure renders the folder page — which looks
+    # exactly like a genuinely empty label — instead of an error page.
+    fake_manager.raises = gmail_http_error()
+    response = client.get("/hierarchy/Media%20Archive")
+    assert response.status_code == 500
+    assert "No folders or emails at this level" not in response.get_data(as_text=True)
+
+
+def test_message_page_wires_up_the_status_module(fake_manager, client):
+    # The status logic lives in static/js/message-status.js and is unit-tested
+    # there. Nothing else checks that the PAGE still loads it and hands it the
+    # message id, so dropping either would leave both suites green while the
+    # buttons stayed on "Loading..." forever.
+    html = client.get("/message/19f1e5a424b98c43").get_data(as_text=True)
+    assert "js/message-status.js" in html
+    assert "initMessageStatus(" in html

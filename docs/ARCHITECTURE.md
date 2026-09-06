@@ -25,7 +25,7 @@ with the drawio skill's `validate.py` / `render_png.py`).
 | Gmail manager | `gmail_manager.py` | All Gmail API access: batched reads, bulk writes, retries with exponential backoff, TTL caching, HTML sanitization (bleach) |
 | OAuth | `gmail_auth.py` | Web-based OAuth 2.0 flow (PKCE), account verification on callback, automatic token refresh, thread-safe per-request Gmail transport |
 | Token storage | `token_store.py` | Local file (dev) or GCS object (Cloud Run — survives restarts and scale-to-zero) |
-| Frontend | `templates/` + `static/js/message-management.js` | Server-rendered Jinja pages; vanilla JS for selection mode, bulk actions (with in-place DOM updates), sorting, grouping |
+| Frontend | `templates/` + `static/js/` | Server-rendered Jinja pages; vanilla JS for selection mode, bulk actions (with in-place DOM updates), sorting, grouping (`message-management.js`), iframe sizing (`message-frame.js`), and the message page's read/Read-Later state (`message-status.js`) |
 | Config | `config.py` | Environment-based configuration loaded from `.env` |
 
 ## Request flow: opening a folder
@@ -78,7 +78,44 @@ with no TTL and nothing that clears it, so labels created or renamed in
 Gmail stay invisible until a restart — see
 [KI-08](KNOWN_ISSUES.md#ki-08). After any modification, per-message entries
 are invalidated and label counts cleared — once per bulk operation, not per
-message.
+message. When a single-message write fails, only that message's entries are
+dropped: the write may have landed, but the shared label counts certainly did
+not change.
+
+## Failure handling
+
+Single-message writes and the reads behind the message page raise; they do not
+encode failure in a return value. Three of those paths used to catch every
+exception and return `False` or `[]`, which had two costs:
+`@retry_with_backoff` never saw the error so nothing was retried, and the
+caller could not tell a failure from a real answer — a rejected delete looked
+like success, a failed listing looked like an empty folder, and a failed
+status lookup looked like "read, not saved".
+
+Failures now propagate. A transient error (5xx, 429, network) is retried with
+exponential backoff; a persistent one reaches the route, where `api_handler`
+translates a `googleapiclient` `HttpError` into `GmailAPIError` so a single
+exception class decides the 502, and `page_handler` renders an error page.
+Gmail's own error text is logged and never returned to the client. Transport
+errors that are not `HttpError` — an exhausted timeout, SSL or connection
+failure — still fall through to the generic 500 handler; folding those into
+the same 502 belongs with the rest of the status mapping in
+[KI-17](KNOWN_ISSUES.md#ki-17).
+
+An empty list is still a legitimate answer, and that has not changed: a label
+holding no messages returns `[]`, as does a label that does not exist, which
+`get_label_id()` establishes separately. What changed is that an API *failure*
+is no longer one of the ways to get an empty list.
+
+The batched reads keep degrading instead of raising. `_batched_fetch()`,
+`_get_label_details_many()` and `get_label_counts()` omit or placeholder items
+they could not fetch, and bulk writes report per-message outcomes in a dict,
+because one stale id must not fail a batch of a hundred.
+
+On the client, the message page applies the same rule: `message-status.js`
+arms the auto-mark-as-read timer only when the status actually loaded and
+reported the message unread, and a failed load or refresh disables both
+toggles rather than leaving them clickable with stale state.
 
 ## Deployment
 
@@ -122,5 +159,11 @@ Tests fake the Gmail API at the HTTP boundary (`HttpMockSequence` + the
 client library's bundled discovery document), so the real request-building
 and batch-parsing code paths run against canned responses — including
 multipart batch-endpoint responses (`tests/conftest.py`). Flask routes are
-tested with an injected in-memory `FakeGmailManager`. Run with
+tested with an injected in-memory `FakeGmailManager`, which carries a
+`raises` knob so failure paths are driven with a real `HttpError`. Run with
 `pytest`.
+
+Client-side tests live in `tests/js/` and run under vitest with jsdom. The
+scripts in `static/js/` are classic IIFEs with no ES exports, so each test
+reads the source and executes it in the jsdom global scope, then drives the
+functions it attaches to `window`. Run with `npm test`.

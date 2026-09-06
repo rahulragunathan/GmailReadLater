@@ -44,7 +44,8 @@ pip install -r requirements-dev.txt
 ├── templates/          # Jinja2 templates
 ├── static/
 │   ├── css/style.css           # All styling
-│   └── js/message-management.js # Client-side functionality
+│   └── js/         # message-management.js, message-frame.js,
+│                   # message-status.js
 ├── tests/              # pytest suite (Gmail API faked at HTTP boundary)
 │   └── js/             # vitest suite (jsdom)
 ├── CHANGELOG.md        # Release history — the past
@@ -69,6 +70,7 @@ pip install -r requirements-dev.txt
 | `gmail_auth.py` | Web-based OAuth flow with dynamic redirect URIs, credential storage, token refresh |
 | `config.py` | Loads and validates environment variables |
 | `message-management.js` | Selection mode, bulk ops, sorting, UI interactions |
+| `message-status.js` | Message page: read/Read-Later state, the two toggles, auto-mark-as-read |
 
 ## Environment Variables
 
@@ -160,6 +162,16 @@ invisible until the process restarts — see
 
 Cache invalidation: Call `_invalidate_caches(message_id, clear_label_counts=True)` after any email modification. Single-message operations handle this via the `_modify_message()` wrapper; bulk operations (`bulk_modify()`, `bulk_delete_messages()`) invalidate per-message caches and clear label counts **once** after the whole operation.
 
+When a single-message write *fails*, `_modify_message()` always invalidates
+that message's entries — the write may have landed before the error, so the
+cached copy is untrustworthy. Whether it also clears the **shared** label
+counts depends on the status: `DEFINITIVE_REJECTION_STATUSES`
+(400, 401, 403, 404) means Gmail changed nothing, so the counts stay and an
+outage does not amplify refetches across every label. Anything else — 5xx,
+429, a 408 timeout, a dropped connection — may have been applied, so the
+counts go too. The set is a whitelist on purpose: an unfamiliar 4xx costs one
+refetch instead of serving a stale count.
+
 ### Gmail API Batching
 
 Multi-item reads go through the Gmail batch HTTP endpoint instead of one request per item:
@@ -176,8 +188,23 @@ Custom exceptions in `exceptions.py` map to HTTP status codes:
 
 - `ValidationError` → 400
 - `AuthenticationError` → 401
-- `NotFoundError` → 404
-- `GmailAPIError` → 502
+- `NotFoundError` → 404 — raised when a label name cannot be resolved
+- `GmailAPIError` → 502 — `api_handler` translates a `googleapiclient`
+  `HttpError` escaping the manager into this, so one class decides the status
+  code. Gmail's own error text is logged, never returned.
+
+**Single-message writes and the reads behind the message page raise; they do
+not report failure in a return value.** That covers `_modify_message()` and
+its five callers, `get_label_messages()`, `_get_message_labels()`,
+`get_message_status()` and `get_message_details()`: failures propagate so
+`@retry_with_backoff` retries transient ones and the route reports persistent
+ones.
+
+Two families deliberately still degrade rather than raise, because one bad
+item must not fail a whole page. Bulk operations report per-message outcomes
+in a dict, and the batched reads (`_batched_fetch()`,
+`_get_label_details_many()`, `get_label_counts()`) omit or placeholder the
+items they could not fetch.
 
 ### JavaScript Architecture
 
@@ -243,8 +270,9 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 
 1. Add method to `GmailManager` class in `gmail_manager.py`
 2. Use `@retry_with_backoff()` decorator for API calls; for multi-item reads, batch cache misses through `_execute_batch()` in `BATCH_CHUNK_SIZE` chunks
-3. For single-message modifications, use `_modify_message()` wrapper which handles cache invalidation automatically; for bulk modifications use `bulk_modify()` (batchModify) or `bulk_delete_messages()` (trash via batch endpoint)
-4. For read-only operations, cache results using the appropriate `CacheStore`
+3. For single-message modifications, use `_modify_message()` wrapper which handles cache invalidation automatically and lets failures propagate; for bulk modifications use `bulk_modify()` (batchModify) or `bulk_delete_messages()` (trash via batch endpoint)
+4. Do not add a `try/except` that returns an empty or falsy value on error. That is the root cause behind KI-01, KI-02 and KI-04: it hides the failure from `@retry_with_backoff` so nothing is retried, and hands the caller an answer indistinguishable from a real one
+5. For read-only operations, cache results using the appropriate `CacheStore`
 
 ### Modifying email counts display
 

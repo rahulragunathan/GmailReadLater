@@ -21,7 +21,7 @@ CHANGELOG `[Unreleased]`. An item dropped rather than built moves to "Decisions
 taken and not taken". IDs are never reused. Nothing here looks backward —
 completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-09-06 (ENH-02 shipped)
+**Last Updated**: 2026-09-06 (KI-01, KI-02, KI-04 shipped in 1.1.6)
 
 ## Status
 
@@ -29,12 +29,13 @@ The app is complete and in daily use, deployed to Cloud Run on a custom domain
 behind an app-level auth gate, with a login-alert tripwire. Nothing below is
 required for it to keep working.
 
-The queue reflects the first external review the repository has had. Ten of
-the 20 known issues are High: two because a failure is reported as success or
-as an empty mailbox, and eight because they touch security, which this project
-rates at least High on principle. The rest share two root causes — exceptions
-swallowed rather than raised, and client controls that act on a loaded page
-while claiming to act on a label.
+The queue reflects the first external review the repository has had. Eight of
+the 17 known issues are High, all of them because they touch security, which
+this project rates at least High on principle. The three issues where a
+failure was reported as success or as an empty mailbox are fixed. Of the rest,
+KI-17 continues the swallowed-exception theme at the route layer, and several
+share a second root cause: client controls that act on a loaded page while
+claiming to act on a label.
 
 Three of the four enhancements are High. Two are security work; ENH-07 is a
 naming clean-up rated High at the owner's request. ENH-06 is a usability want,
@@ -54,8 +55,6 @@ definitions and full detail in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 | ID | Issue | Severity |
 | ---- | ------- | ---------- |
-| [KI-01](KNOWN_ISSUES.md#ki-01) | Single-message actions report success when Gmail rejected them | High |
-| [KI-02](KNOWN_ISSUES.md#ki-02) | A failure to list messages renders as an empty folder | High |
 | [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | High |
 | [KI-06](KNOWN_ISSUES.md#ki-06) | Email URLs can still reach the app's own origin | High |
 | [KI-12](KNOWN_ISSUES.md#ki-12) | "Sign Out All Devices" can silently revert | High |
@@ -64,7 +63,6 @@ definitions and full detail in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 | [KI-15](KNOWN_ISSUES.md#ki-15) | The auth gate can be enabled while session cookies stay non-Secure | High |
 | [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | High |
 | [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | High |
-| [KI-04](KNOWN_ISSUES.md#ki-04) | A failed status lookup is reported as "read, not saved" | Medium |
 | [KI-07](KNOWN_ISSUES.md#ki-07) | Legacy-encoded and attachment-backed bodies render blank | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Medium |
 | [KI-09](KNOWN_ISSUES.md#ki-09) | `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried | Medium |
@@ -100,4 +98,5 @@ and the reasoning behind each in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 | [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification · Security |
 | [UNK-06](OPEN_QUESTIONS.md#unk-06) | What proves the email iframe's isolation holds? | Verification · Security |
 | [UNK-03](OPEN_QUESTIONS.md#unk-03) | What does the JavaScript suite actually prove? | Verification |
+| [UNK-08](OPEN_QUESTIONS.md#unk-08) | Is retrying a trash call safe when the first attempt may have landed? | Verification |
 | [UNK-07](OPEN_QUESTIONS.md#unk-07) | An unclosed `<style>` swallows the rest of the message | Risk |

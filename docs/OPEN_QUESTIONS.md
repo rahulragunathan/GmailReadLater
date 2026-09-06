@@ -222,6 +222,50 @@ that extraction is the first step and worth doing on its own.
 
 ---
 
+<a id="unk-08"></a>
+
+## UNK-08 — Is retrying a trash call safe when the first attempt may have landed?
+
+**Kind:** Verification
+**Where:** [gmail_manager.py](../gmail_manager.py) (`delete_message`, `_modify_message`)
+**Source:** gpt-5.6-sol — plan review, KI-01/KI-02/KI-04 phase
+
+### The question
+
+Closing [KI-01](../CHANGELOG.md) made single-message failures propagate, so
+`@retry_with_backoff` now genuinely retries `delete_message`. That opens a
+window the old swallow-and-return-False behavior never reached: Gmail applies
+the trash, the response is lost to a 5xx or a dropped connection, and the
+retry sends the same request again.
+
+The plan reviewer predicted the retry would then fail with a 404 and report a
+failure for a delete that actually worked. That specific outcome looks wrong:
+`messages.trash` is idempotent — trashing an already-trashed message returns
+200 and the message id keeps existing, since trash is a label change, not
+`batchDelete`. So the retry should succeed and the user should see the truth.
+
+What is missing is evidence. The HTTP fake in `tests/conftest.py` returns
+whatever the test cans, so it cannot settle what Gmail actually does; only a
+live call can.
+
+### Why it is not filed as a bug
+
+If the reviewer is right, the failure direction is the safe one. The user sees
+an error for a delete that succeeded and reloads to find the message gone —
+annoying, and strictly better than the pre-KI-01 behavior of reporting success
+for a delete that failed. Nothing is lost either way, because the app never
+uses permanent deletion.
+
+### How to settle it
+
+Trash a message twice in a row against the live API — a throwaway script using
+the app's own credentials — and record the second response's status. A 200
+closes this as accepted behavior. A 404 makes it a real (Low) bug, fixed by
+treating a 404 on a trash retry as success, and the note belongs in
+`_modify_message` where the retry decision lives.
+
+---
+
 <a id="unk-07"></a>
 
 ## UNK-07 — An unclosed `<style>` swallows the rest of the message
