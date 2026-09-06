@@ -216,11 +216,23 @@ screen only reappears when no refresh token is stored yet.
 
 ## Redeploying after code changes
 
+This is the last step of a release, after the merge to `main`, the
+`v<version>` tag and the branch cleanup.
+
 ```bash
 gcloud run deploy gmail-read-later --source . --region us-central1
 ```
 
 (Env vars and secrets persist across deploys.)
+
+Run it from a **clean checkout of `main`**. `--source .` uploads the working
+directory, not the tag, so uncommitted edits or a stale branch ship whatever
+is on disk under the version number that was just tagged. `git status` before
+deploying.
+
+Confirm what landed by loading the site and reading the footer: it shows the
+running version, so it must match the tag you just pushed. A footer showing
+the previous version means the build did not take.
 
 ## How the pieces fit
 
