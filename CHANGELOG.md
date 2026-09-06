@@ -7,6 +7,27 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-09-06 — Version in the footer
+
+### Added
+
+- Every page now ends with a footer reporting the running version, e.g.
+  `Gmail Read Later v1.1.3`. The number comes from `__version__` in
+  `config.py`, which the app exposes to templates as `app_version`. Cutting a
+  release means bumping that constant:
+  `test_version_matches_newest_changelog_release` compares it with the newest
+  released heading in this file and fails on drift, so a stale footer cannot
+  reach production quietly.
+
+### Changed
+
+- The navigation bar's sign-out control reads **Sign Out** rather than
+  "Sign out", matching the "Sign Out All Devices" button beside it. Both
+  appear only when the auth gate is on.
+- `docs/MOCKUPS.md` gained a "Common chrome" section. The per-page mockups
+  draw the navigation bar alone, so neither the sign-out controls nor the new
+  footer appeared anywhere in that reference.
+
 ## [1.1.2] - 2026-09-06 — Markdown lint clean
 
 ### Fixed
@@ -248,7 +269,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...v1.1.0

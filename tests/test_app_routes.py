@@ -179,3 +179,22 @@ def test_srcdoc_preamble_carries_no_script():
 
     assert "<script" not in MESSAGE_FRAME_PREAMBLE.lower()
     assert "javascript:" not in MESSAGE_FRAME_PREAMBLE.lower()
+
+
+def test_sign_out_button_is_title_case(app_module, fake_manager, client, monkeypatch):
+    """The navbar sign-out control reads "Sign Out", matching the
+    "Sign Out All Devices" button beside it.
+
+    Fails if base.html renders the button label in sentence case.
+    """
+    owner = "owner@example.com"
+    monkeypatch.setattr(app_module.Config, "ALLOWED_USER_EMAIL", owner)
+    monkeypatch.setattr(app_module, "get_session_epoch", lambda: 5)
+    with client.session_transaction() as session:
+        session["authenticated_user"] = owner
+        session["session_epoch"] = 5
+    response = client.get("/")
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert ">Sign Out</button>" in body
+    assert ">Sign out</button>" not in body

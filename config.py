@@ -39,6 +39,11 @@ Environment Variables (deployment only — set on Cloud Run, not in `.env`):
 import os
 from dotenv import load_dotenv
 
+# Released version, shown in the page footer. Bump this when cutting a
+# CHANGELOG release; test_version_matches_newest_changelog_release keeps the
+# two in step.
+__version__ = "1.1.3"
+
 # Load environment variables from .env file
 load_dotenv()
 

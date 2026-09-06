@@ -256,6 +256,10 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 - **Default branch**: `main`, unprotected. A phase lands by local merge
   (phase-workflow path A), then a `v<version>` tag. The repo allows merge,
   squash and rebase, and does not auto-delete branches.
+- **Version**: `config.py` holds `__version__`, exposed to templates as
+  `app_version` and rendered in the footer of every page. Cutting a
+  `CHANGELOG.md` release means bumping it in the same commit —
+  `tests/test_version.py` compares the two and fails on drift.
 - **Docs by tense**: `CHANGELOG.md` is the past, `README.md` /
   `docs/ARCHITECTURE.md` / this file are the present, and
   `docs/ROADMAP.md` with `KNOWN_ISSUES.md`, `ENHANCEMENTS.md` and

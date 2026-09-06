@@ -2,6 +2,21 @@
 
 This document shows what each page of the Gmail Read Later App looks like.
 
+## Common chrome
+
+Every page shares a navigation bar and a footer. The per-page mockups below
+draw only the navigation bar, and omit the controls that depend on
+deployment.
+
+- **Navigation bar**: the app name on the left, then Media Archive and Read
+  Later. With the auth gate on (`ALLOWED_USER_EMAIL` set, so on Cloud Run and
+  not in local development), two more controls follow: **Sign Out** and
+  **Sign Out All Devices**.
+- **Footer**: a single muted line, `Gmail Read Later v<version>`, reporting
+  `__version__` from `config.py`.
+
+---
+
 ## Page 1: Home - Browse Options
 
 ```text

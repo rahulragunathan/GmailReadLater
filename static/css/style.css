@@ -1094,3 +1094,12 @@ main {
 .logout-btn:hover {
     color: var(--primary-color);
 }
+
+/* Version line at the foot of every page */
+.site-footer {
+    margin-top: 32px;
+    padding: 16px 0;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
