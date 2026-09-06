@@ -7,6 +7,31 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-09-06 — Legacy cruft removed
+
+### Added
+
+- Tests pinning the HTML no-cache response headers and their scoping to HTML
+  (`test_html_responses_are_never_cached`,
+  `test_static_files_are_still_cacheable`). `add_header` had set them since
+  the beginning with nothing asserting it.
+
+### Removed
+
+- The three `<meta http-equiv>` cache tags from `base.html`. Browsers ignore
+  `Cache-Control`, `Pragma` and `Expires` in meta form, so they read as a
+  second layer of cache control that never existed. `add_header` sets the
+  real response headers, and the new tests hold that behavior.
+- Dead CSS from the pre-hierarchy "groups" UI: `.header-content`,
+  `.groups-grid`, `.group-card`, `.group-icon`, `.group-name`, `.group-count`,
+  `.messages-list`, `.btn-random` and their hover and responsive overrides. No
+  template or script referenced them; the live sender grouping uses the
+  separate `.sender-group-*` rules.
+- `static/icons/ICONS_NEEDED.md`, a pre-implementation checklist asking for
+  icons that all exist, with an ImageMagick recipe superseded by
+  `docs/make_icons.py`. README now points at `static/manifest.json` for the
+  sizes.
+
 ## [1.1.6] - 2026-09-06 — Failures reported as failures
 
 ### Fixed
@@ -365,7 +390,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.7...HEAD
+[1.1.7]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...v1.1.4
