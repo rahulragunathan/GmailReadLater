@@ -135,6 +135,56 @@ amount of work for a property that is otherwise entirely unverified.
 
 ---
 
+<a id="unk-06"></a>
+## UNK-06 — What proves the email iframe's isolation holds?
+
+**Kind:** Verification · **Security**
+**Where:** [templates/message.html](../templates/message.html), [gmail_manager.py](../gmail_manager.py)
+**Source:** Fable 5.1 sanity-check review, 2026-09-02; sharpened by gpt-5.6-sol — plan review, sandboxed-iframe phase
+
+The whole security argument for email CSS now rests on the browser's
+document boundary rather than on the sanitizer. The invariants that now matter
+are browser-level: no script execution inside the frame, no top-level
+navigation, no access to the parent DOM or the app's stylesheet, an opened tab
+with `window.opener === null`, and no cookie-bearing request to the app's own
+origin.
+
+pytest proves none of that. It can assert what `sanitize_html` returns and what
+the route renders — which is now the less interesting half. The route
+test parses the sandbox token set, so a stray `allow-scripts` would be caught,
+but nothing proves the browser honours it.
+
+Note the trap this leaves in the manual checklist: opening an email containing
+`<script>` proves nothing, because the sanitizer strips it before the browser
+sees it. A real check has to inject script into `srcdoc` past the sanitizer.
+The sandboxed-iframe phase did that by hand, once.
+
+One consequence worth naming: sizing to `scrollHeight` does not account for an
+inner horizontal scrollbar's gutter, so a fixed-width newsletter wider than the
+frame may show a permanent inner vertical scrollbar. `.message-body` used to
+absorb that with `overflow-x: auto` at the card level. jsdom has no layout
+engine and cannot see it.
+
+**Observed once, 2026-09-06.** An inner vertical scrollbar appeared on a single
+message. It spanned the full height of the frame, scrolled nothing, and did not
+block the page's own scrollbar. Revisiting the same message later, it was gone.
+
+That transience argues *against* the gutter explanation, which would predict a
+persistent overhang of roughly the scrollbar's width on any message wide enough
+to trigger it — not one that resolves itself between visits. A late-settling
+measurement (an image or webfont arriving after the frame was sized, then
+corrected on the next load from cache) fits the evidence better. Fixing "the
+gutter" would therefore likely address the wrong cause, which is why nothing
+was changed.
+
+**What settles it:** either accept manual verification as the bar — the
+checklist is short and the rendering path changes rarely — or add Playwright,
+at the cost of a browser download and a slower suite. Revisit when the
+rendering path next changes; one change verified by hand is reasonable, a
+pattern of them is not.
+
+---
+
 <a id="unk-03"></a>
 ## UNK-03 — What does the JavaScript suite actually prove?
 
@@ -167,55 +217,30 @@ that extraction is the first step and worth doing on its own.
 
 ---
 
-<a id="unk-06"></a>
-## UNK-06 — How would the iframe isolation be proved once ENH-01 lands?
-
-**Kind:** Verification
-**Where:** [ENHANCEMENTS.md#enh-01](ENHANCEMENTS.md#enh-01)
-**Source:** Fable 5.1 sanity-check review, 2026-09-02
-
-[ENH-01](ENHANCEMENTS.md#enh-01) moves the whole security argument for email
-CSS from the sanitizer to the browser's document boundary. Once it lands, the
-invariant that matters is not "this string was sanitized" but "this document
-cannot reach the parent" — no script execution, no top-level navigation, no
-access to the parent DOM or the app's stylesheet, links opening in a new tab.
-
-pytest cannot see any of that. It can assert what `sanitize_html` returns and
-what the template renders, which after ENH-01 is the less interesting half. A
-browser-level test with Playwright could assert the rest, at the cost of a new
-dependency, a browser download, and a slower suite for one test file.
-
-**What settles it:** either accept manual verification as the bar — the
-checklist is short and the rendering path changes rarely — or add Playwright
-when the rendering path next churns. Revisit if a second change to the message
-rendering path is needed; one change verified by hand is reasonable, a pattern
-of them is not.
-
----
-
 <a id="unk-07"></a>
 ## UNK-07 — An unclosed `<style>` swallows the rest of the message
 
 **Kind:** Risk
-**Where:** [gmail_manager.py:201-229](../gmail_manager.py#L201-L229)
+**Where:** [gmail_manager.py](../gmail_manager.py) (`sanitize_html`)
 **Source:** Fable 5.1 sanity-check review, 2026-09-02
 
-Once [ENH-01](ENHANCEMENTS.md#enh-01) allows `<style>` through, an email whose
-`<style>` block is never closed takes the rest of the body with it as CSS text:
+Now that `<style>` passes through, an email whose `<style>` block is never
+closed takes the rest of the body with it as CSS text:
 
 ```
 sanitize_html('<style>a{color:red}<p>Hello world</p>')
 -> '<style>a{color:red}<p>Hello world</p></style>'
 ```
 
-The message renders as an empty body. This is html5lib's rawtext handling and
+The message renders with an empty body. This is html5lib's rawtext handling and
 it is what browsers do with an unclosed `<style>` too, so a message that breaks
 here breaks the same way in Gmail's own client.
 
 Fidelity only, never security: rawtext ends at the first literal `</style>`,
-which is exactly why the verbatim emission in ENH-01 is safe.
+which is exactly why the verbatim emission is safe.
 
-**What settles it:** nothing, unless a real newsletter hits it. Then the fix is
-to close unterminated `<style>` elements before sanitizing, and the cost is
-one more transformation ahead of the sanitizer, which is the kind of thing that
-introduced a bypass on this feature before. Not worth doing pre-emptively.
+**What settles it:** nothing, unless a real newsletter hits it. The fix would
+be to close unterminated `<style>` elements before sanitizing — another
+transformation ahead of the sanitizer, which is the shape of change that
+introduced a bypass on this feature twice before. Not worth doing
+pre-emptively.

@@ -329,9 +329,9 @@ Gmail quota if failures persist.
 
 - OAuth 2.0 with the `gmail.modify` scope: read and modify only. The app
   cannot delete permanently, and deletes always go to Trash.
-- Email HTML is sanitized with bleach before rendering. `<script>` and
-  `<style>` blocks are stripped; inline `style=` attributes are sanitized
-  rather than dropped.
+- Email HTML is sanitized with bleach and rendered inside a sandboxed iframe,
+  so a message's CSS cannot reach the rest of the page. `<script>` is stripped
+  and the sandbox runs no JavaScript. Links open in a new tab.
 - CSRF tokens on every POST, a Content-Security-Policy with a per-request
   script nonce, and `X-Frame-Options`, `nosniff` and `Referrer-Policy` headers
   on every response.

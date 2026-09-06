@@ -56,8 +56,17 @@
 </div>
 
 <div class="message-body">
-    {{ message.body|safe }}
+    {# No |safe: autoescape is what escapes the srcdoc attribute. The browser
+       decodes it back to HTML and parses it in the isolated document, so email
+       CSS selectors cannot reach the app's own chrome. The sandbox omits
+       allow-scripts deliberately; allow-same-origin is required so
+       message-frame.js can read contentDocument to size the frame. #}
+    <iframe id="messageBody" class="message-body-frame"
+            title="Email message content"
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            srcdoc="{{ message_srcdoc }}"></iframe>
 </div>
+<script src="{{ url_for('static', filename='js/message-frame.js') }}"></script>
 {% endblock %}
 
 {% block scripts %}

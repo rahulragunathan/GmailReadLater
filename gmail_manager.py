@@ -36,7 +36,9 @@ Features:
 
     Security:
         - HTML sanitization using bleach library
-        - Style/script tag removal to prevent CSS injection
+        - <script> tag/handler removal; <style> blocks and inline CSS are
+          preserved verbatim (the body renders in a sandboxed iframe, which
+          isolates their CSS from the app)
         - Allowed tags whitelist for safe rendering
 
 Configuration:
@@ -96,8 +98,9 @@ from googleapiclient.errors import HttpError
 import ssl
 import socket
 from datetime import datetime
-import bleach
 from bleach.css_sanitizer import CSSSanitizer
+from bleach.html5lib_shim import Filter
+from bleach.sanitizer import Cleaner
 
 # Module-level logger for retry decorator
 _module_logger = AppLogger("gmail_manager").get_logger()
@@ -162,6 +165,7 @@ ALLOWED_TAGS = [
     "span",
     "strike",
     "strong",
+    "style",
     "sub",
     "sup",
     "table",
@@ -177,10 +181,45 @@ ALLOWED_TAGS = [
     "var",
 ]
 
+
+# Attributes allowed on every element. Named so `_img_attribute_allowed` can
+# re-admit them: bleach skips the "*" fallback for any element that supplies a
+# callable.
+GLOBAL_ATTRIBUTES = ["class", "id", "style", "title", "dir", "lang"]
+
+
+def _img_attribute_allowed(tag, name, value):
+    """Allow an <img> attribute, requiring src to be an absolute http(s) URL.
+
+    The body renders in a srcdoc iframe, which resolves relative URLs against
+    the PARENT document and, carrying allow-same-origin, sends the app's session
+    cookie with them. So `<img src="/authorize">` in an email fires an
+    authenticated request at the app the moment the message is opened — see
+    KI-06. Requiring a scheme also rejects protocol-relative `//host/path`.
+
+    This does not close KI-06: an absolute URL naming the app's own origin still
+    reaches it, as does `url()` inside CSS, which this sanitizer passes through
+    unparsed by design.
+    """
+    if name == "src":
+        # Schemes are case-insensitive (RFC 3986), and browsers strip
+        # whitespace around URL attributes before fetching, so normalise the
+        # same way rather than dropping images over presentation.
+        return value.strip().lower().startswith(("http://", "https://"))
+    # bleach stops at an element-specific callable and never consults the "*"
+    # list, so this has to re-admit the global attributes itself. Without it an
+    # <img> silently loses class/style, which is exactly the newsletter
+    # fidelity this feature exists to preserve.
+    return name in GLOBAL_ATTRIBUTES or name in ("alt", "width", "height")
+
+
 ALLOWED_ATTRIBUTES = {
-    "*": ["class", "id", "style", "title", "dir", "lang"],
+    "*": GLOBAL_ATTRIBUTES,
     "a": ["href", "target", "rel"],
-    "img": ["src", "alt", "width", "height"],
+    "img": _img_attribute_allowed,
+    # media carries the condition: without it a print-only or width-conditional
+    # block becomes unconditional screen CSS.
+    "style": GLOBAL_ATTRIBUTES + ["media"],
     "table": ["border", "cellpadding", "cellspacing", "width", "align"],
     "td": ["colspan", "rowspan", "width", "height", "align", "valign"],
     "th": ["colspan", "rowspan", "width", "height", "align", "valign"],
@@ -190,12 +229,167 @@ ALLOWED_ATTRIBUTES = {
 }
 
 
-# Sanitizes inline `style` attribute values: keeps bleach's default
-# allow-list of safe CSS properties (color, font, margin, text-align, …) and
-# drops the rest. Without this, allowing the `style` attribute makes bleach
-# strip every inline style wholesale (and warn), degrading how newsletters
-# render. Module-level so tinycss2 parsing setup happens once.
-_CSS_SANITIZER = CSSSanitizer()
+class _PassthroughCSSSanitizer(CSSSanitizer):
+    """Pass inline ``style`` declarations through unchanged.
+
+    Email bodies render inside a sandboxed iframe (see templates/message.html),
+    so CSS declarations are contained — a rogue ``position: fixed`` cannot escape
+    the frame to cover the app. We therefore keep inline styles verbatim for
+    maximum newsletter fidelity instead of filtering them to bleach's property
+    allowlist. bleach still requires a ``css_sanitizer`` object here, or it
+    strips the ``style`` attribute wholesale.
+    """
+
+    def sanitize_css(self, style):
+        return style
+
+
+# Module-level so tinycss2 parsing setup happens once.
+_CSS_SANITIZER = _PassthroughCSSSanitizer()
+
+
+# Only numeric character references survive bleach's serializer unchanged, so
+# only they can still mean "#" by the time the browser parses the srcdoc. A
+# named entity such as `&num;` comes back as `&amp;num;`, which the browser
+# reads as the literal relative URL `&num;…`. Decoding those too would misfile
+# a real link as a fragment and strip its target.
+# Digit counts are bounded: the largest valid code point is 0x10FFFF, so six
+# hex or seven decimal digits. Leaving them unbounded let an email carrying
+# `&#` + 5000 digits reach int(), which raises ValueError past Python's 4300
+# digit limit and made the whole message fail to sanitize.
+_NUMERIC_ENTITY = re.compile(r"&#(?:[xX]([0-9a-fA-F]{1,64})|(\d{1,64}));")
+
+# The characters a browser's URL parser strips, per WHATWG: C0 controls and
+# space. Python's str.strip() also removes Unicode whitespace such as U+00A0,
+# which a browser keeps — so `&#160;#x` would look like a fragment here while
+# really being a relative URL.
+_URL_WHITESPACE = "".join(chr(c) for c in range(0x21))
+
+
+def _browser_effective_href(value: str) -> str:
+    """The href as the browser will see it after parsing the srcdoc."""
+
+    def decode(match):
+        hex_digits, dec_digits = match.groups()
+        # Leading zeros are legal and bleach preserves them, so `&#000000035;`
+        # really does reach the browser as '#'. Strip them before converting
+        # rather than refusing to decode.
+        raw = (hex_digits or dec_digits).lstrip("0") or "0"
+        if len(raw) > (6 if hex_digits else 7):
+            return match.group(0)
+        code = int(raw, 16 if hex_digits else 10)
+        # Mirror bleach's own validity condition. It rejects anything outside
+        # this range and escapes the ampersand instead, so the browser sees a
+        # literal string — decoding it here would disagree with what renders.
+        if not 0 < code < 0x110000:
+            return match.group(0)
+        return chr(code)
+
+    # Tab and newline are removed anywhere in a URL, not just at the ends.
+    decoded = _NUMERIC_ENTITY.sub(decode, value)
+    decoded = decoded.replace("\t", "").replace("\n", "").replace("\r", "")
+    return decoded.strip(_URL_WHITESPACE)
+
+
+class _LinkTargetFilter(Filter):
+    """Force every email link into a new, disowned tab.
+
+    The body renders in an iframe whose sandbox carries
+    allow-popups-to-escape-sandbox, so a link opens an un-sandboxed tab. That
+    tab would keep a window.opener handle on a frame that is same-origin with
+    the app, which is enough to set window.opener.top.location and navigate the
+    app's own tab to a phishing page.
+
+    This overwrites whatever the email asked for rather than supplying a
+    default: an element's own target beats a <base>, so `target="_self"` would
+    otherwise navigate the iframe in place and `rel="opener"` would explicitly
+    re-acquire the handle.
+    """
+
+    def __iter__(self):
+        for token in Filter.__iter__(self):
+            if token.get("type") in ("StartTag", "EmptyTag") and (
+                token.get("name") == "a"
+            ):
+                data = token.setdefault("data", {})
+                # Classify on the href as the browser will resolve it, not on
+                # the raw attribute text: `&#x23;x` is the fragment `#x`.
+                href = _browser_effective_href(data.get((None, "href")) or "")
+                if href and not href.startswith("#"):
+                    data[(None, "target")] = "_blank"
+                    data[(None, "rel")] = "noopener noreferrer"
+                else:
+                    # An <a> with no href, or a fragment-only href, is
+                    # in-document navigation — a newsletter's table of
+                    # contents. Leave it to scroll, but drop whatever
+                    # target/rel the email set: `<a href="#x" target="_blank">`
+                    # would otherwise open a second copy of this page.
+                    data.pop((None, "target"), None)
+                    data.pop((None, "rel"), None)
+            yield token
+
+
+# A bleach Cleaner owns a stateful html5lib parser and is NOT thread-safe.
+# Production runs one gunicorn worker with eight threads, and sharing a single
+# Cleaner across them corrupts the parse ("Tried to process start tag p in
+# RCDATA/RAWTEXT mode") and can hand one message's body to another request.
+# Building one per call is the simplest thing that cannot go wrong: measured at
+# ~0.1 ms, against a call path that has already waited on the Gmail API.
+# test_sanitize_html_is_thread_safe reproduces the shared-instance failure.
+def _build_cleaner() -> Cleaner:
+    """A Cleaner for this call. Never share one between threads."""
+    cleaner = Cleaner(
+        tags=ALLOWED_TAGS,
+        attributes=ALLOWED_ATTRIBUTES,
+        css_sanitizer=_CSS_SANITIZER,
+        filters=[_LinkTargetFilter],
+        strip=True,
+    )
+    # bleach's default serializer entity-escapes `<`/`>`/`&` inside <style>
+    # text, corrupting CSS (`a > span` -> `a &gt; span`, a selector the browser
+    # drops). escape_rcdata=False emits rawtext (<style>) content verbatim;
+    # regular text nodes are still escaped. Boundary-safe by construction:
+    # html5lib ends a rawtext element at the first literal `</style>`, so its
+    # text can never contain one and verbatim emission cannot break out.
+    # Entities already in the source stay escaped — matching browsers, which
+    # also don't decode entities inside <style>.
+    #
+    # NOTE: `escape_rcdata` is an html5lib serializer attribute, not part of
+    # bleach's documented public API, so a bleach/html5lib upgrade could rename
+    # or drop it. The failure mode is benign (CSS reverts to being escaped —
+    # cosmetic, not a security hole) and
+    # test_style_block_child_combinator_preserved fails loudly if it happens.
+    cleaner.serializer.escape_rcdata = False
+    return cleaner
+
+
+# bleach's own convert_entity() calls int() on a numeric character reference
+# with no length guard, so `&#` followed by thousands of digits raises
+# ValueError (Python refuses int() past 4300 digits) before bleach's range
+# check runs — and the whole message fails to render. Any reference that long
+# is invalid anyway, so defang the ampersand and let it show as literal text,
+# which is roughly what a browser does with an unparseable reference.
+_OVERLONG_ENTITY = re.compile(r"&(#(?:[xX][0-9a-fA-F]+|[0-9]+);)")
+
+
+# No legitimate reference needs anywhere near this many characters, padded or
+# not. Bounding the RAW run matters as well as the significant one: leading
+# zeros keep the value small while still handing bleach a digit string long
+# enough to trip int(). Comfortably under Python's 4300-digit limit.
+_MAX_ENTITY_CHARS = 64
+
+
+def _defang_overlong_entities(html_content: str) -> str:
+    def replace(match):
+        body = match.group(1)
+        is_hex = body[1] in "xX"
+        digits = body[2:-1] if is_hex else body[1:-1]
+        limit = 6 if is_hex else 7
+        if len(digits) > _MAX_ENTITY_CHARS or len(digits.lstrip("0")) > limit:
+            return "&amp;" + body
+        return match.group(0)
+
+    return _OVERLONG_ENTITY.sub(replace, html_content)
 
 
 def sanitize_html(html_content: str) -> str:
@@ -211,22 +405,14 @@ def sanitize_html(html_content: str) -> str:
     if not html_content:
         return ""
 
-    # Remove <style> and <script> tags and their contents entirely
-    # (bleach.clean with strip=True removes tags but leaves content as text)
-    html_content = re.sub(
-        r"<style[^>]*>.*?</style>", "", html_content, flags=re.IGNORECASE | re.DOTALL
-    )
+    # Remove <script> tags and their contents entirely (bleach.clean with
+    # strip=True removes the tag but leaves its text content behind).
     html_content = re.sub(
         r"<script[^>]*>.*?</script>", "", html_content, flags=re.IGNORECASE | re.DOTALL
     )
+    html_content = _defang_overlong_entities(html_content)
 
-    return bleach.clean(
-        html_content,
-        tags=ALLOWED_TAGS,
-        attributes=ALLOWED_ATTRIBUTES,
-        css_sanitizer=_CSS_SANITIZER,
-        strip=True,
-    )
+    return _build_cleaner().clean(html_content)
 
 
 class CacheStore:

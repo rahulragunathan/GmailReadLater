@@ -21,7 +21,7 @@ CHANGELOG `[Unreleased]`. An item dropped rather than built moves to "Decisions
 taken and not taken". IDs are never reused. Nothing here looks backward —
 completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-09-05 (ENH-05 shipped)
+**Last Updated**: 2026-09-06 (ENH-01 and KI-03 shipped; KI-06 rescoped; ENH-06 filed)
 
 ## Status
 
@@ -29,18 +29,20 @@ The app is complete and in daily use, deployed to Cloud Run on a custom domain
 behind an app-level auth gate, with a login-alert tripwire. Nothing below is
 required for it to keep working.
 
-The queue is long because this is the first external review the repository has
-had. Eleven of the 21 known issues are High: three because a failure is
-reported as success or as an empty mailbox, and eight because they touch
-security, which this project rates at least High on principle. The rest share
-two root causes — exceptions swallowed rather than raised, and client controls
-that act on a loaded page while claiming to act on a label.
+The queue reflects the first external review the repository has had. Ten of
+the 20 known issues are High: two because a failure is reported as success or
+as an empty mailbox, and eight because they touch security, which this project
+rates at least High on principle. The rest share two root causes — exceptions
+swallowed rather than raised, and client controls that act on a loaded page
+while claiming to act on a label.
 
-All four remaining enhancements are High for the same reason.
+Three of the four enhancements are High for the same reason; ENH-06 is a
+usability want, not a defect.
 
 ### Phases
 
-No phase is in flight. ENH-01 is next.
+No phase is in flight. ENH-02, ENH-03 and ENH-04 are the highest-rated
+candidates; ENH-06 is the next piece of user-facing work.
 
 ## Known Issues
 
@@ -51,9 +53,8 @@ definitions and full detail in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 |----|-------|----------|
 | [KI-01](KNOWN_ISSUES.md#ki-01) | Single-message actions report success when Gmail rejected them | High |
 | [KI-02](KNOWN_ISSUES.md#ki-02) | A failure to list messages renders as an empty folder | High |
-| [KI-03](KNOWN_ISSUES.md#ki-03) | Email `class` and `id` attributes drive the app's own CSS | High |
 | [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | High |
-| [KI-06](KNOWN_ISSUES.md#ki-06) | Relative image URLs in email make the browser call the app | High |
+| [KI-06](KNOWN_ISSUES.md#ki-06) | Email URLs can still reach the app's own origin | High |
 | [KI-12](KNOWN_ISSUES.md#ki-12) | "Sign Out All Devices" can silently revert | High |
 | [KI-13](KNOWN_ISSUES.md#ki-13) | Re-authorization races the credential refresh | High |
 | [KI-14](KNOWN_ISSUES.md#ki-14) | The OAuth account check has no network timeout | High |
@@ -78,10 +79,10 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
 | ID | Enhancement | Priority | Effort |
 |----|-------------|----------|--------|
-| [ENH-01](ENHANCEMENTS.md#enh-01) | Render newsletter CSS inside a sandboxed iframe | High | ~1 session |
 | [ENH-02](ENHANCEMENTS.md#enh-02) | Clear the npm dev-dependency alerts and stop them recurring | High | ~30 minutes |
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
+| [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
 
 ## Open Questions
 
@@ -94,6 +95,6 @@ and the reasoning behind each in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 | [UNK-01](OPEN_QUESTIONS.md#unk-01) | Should the list controls act on the whole label, or on what is loaded? | Decision |
 | [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification · Security |
 | [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification · Security |
+| [UNK-06](OPEN_QUESTIONS.md#unk-06) | What proves the email iframe's isolation holds? | Verification · Security |
 | [UNK-03](OPEN_QUESTIONS.md#unk-03) | What does the JavaScript suite actually prove? | Verification |
-| [UNK-06](OPEN_QUESTIONS.md#unk-06) | How would the iframe isolation be proved once ENH-01 lands? | Verification |
 | [UNK-07](OPEN_QUESTIONS.md#unk-07) | An unclosed `<style>` swallows the rest of the message | Risk |
