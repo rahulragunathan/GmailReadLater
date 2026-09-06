@@ -21,7 +21,7 @@ CHANGELOG `[Unreleased]`. An item dropped rather than built moves to "Decisions
 taken and not taken". IDs are never reused. Nothing here looks backward —
 completed phases are CHANGELOG releases.
 
-**Last Updated**: 2026-09-06 (ENH-01 and KI-03 shipped; KI-06 rescoped; ENH-06 filed)
+**Last Updated**: 2026-09-06 (ENH-01 and KI-03 shipped; KI-06 rescoped; ENH-06 and ENH-07 filed)
 
 ## Status
 
@@ -36,13 +36,16 @@ rates at least High on principle. The rest share two root causes — exceptions
 swallowed rather than raised, and client controls that act on a loaded page
 while claiming to act on a label.
 
-Three of the four enhancements are High for the same reason; ENH-06 is a
+Four of the five enhancements are High. Three are security or hygiene work;
+ENH-07 is a naming clean-up rated High at the owner's request. ENH-06 is a
 usability want, not a defect.
 
 ### Phases
 
 No phase is in flight. ENH-02, ENH-03 and ENH-04 are the highest-rated
-candidates; ENH-06 is the next piece of user-facing work.
+candidates; ENH-06 is the next piece of user-facing work. ENH-07 is
+independent of all of them and is best done between phases, since it touches
+almost every file and conflicts with anything open.
 
 ## Known Issues
 
@@ -82,6 +85,7 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | [ENH-02](ENHANCEMENTS.md#enh-02) | Clear the npm dev-dependency alerts and stop them recurring | High | ~30 minutes |
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
+| [ENH-07](ENHANCEMENTS.md#enh-07) | Drop the "App" suffix: rename everything to GmailReadLater | High | ~half a day, +1 day with the GCP migration |
 | [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
 
 ## Open Questions

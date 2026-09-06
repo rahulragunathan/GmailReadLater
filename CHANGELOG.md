@@ -7,6 +7,16 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-09-06 — Login-alert documentation
+
+### Added
+
+- `docs/CLOUD_RUN_DEPLOYMENT.md` step 6 documents the login-alert tripwire:
+  the Logs Explorer filter it matches, the alerting policy as an applyable
+  JSON file, and why the rate limit, auto-close and severity are set as they
+  are. The alert has run since July 2026 but existed only in the Cloud console,
+  so it could not be rebuilt from the repository.
+
 ## [1.1.0] - 2026-09-06 — Newsletter CSS via sandboxed iframe
 
 ### Added
@@ -224,7 +234,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.0...v1.0.1

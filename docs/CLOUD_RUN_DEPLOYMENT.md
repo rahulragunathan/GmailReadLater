@@ -112,6 +112,85 @@ echo "${URL}/oauth2callback"
 Add that `/oauth2callback` URI in the
 [Credentials console](https://console.cloud.google.com/apis/credentials?project=gmailreadlaterapp).
 
+### 6. Login alert
+
+Every successful sign-in writes one structured line from `/oauth2callback`
+(`app.py`, guarded by `TestLoginNotification` in
+`tests/test_security_hardening.py`):
+
+```text
+login-event authenticated_user=you@example.com ip=203.0.113.7 user_agent='...'
+```
+
+A Cloud Monitoring **log-based alert** matches that marker and emails the
+owner. This is the tripwire: the app cannot stop a stolen token being used,
+but no sign-in happens without the owner hearing about it.
+
+It is a log-based alert, not a log-based metric — the condition matches log
+entries directly, so there is no metric to create and nothing to configure in
+step 2. `logging.googleapis.com` and `monitoring.googleapis.com` are enabled
+on new projects by default.
+
+**Console path** (how the current one was made): Logs Explorer → run the
+filter below → **Create alert** from the query.
+
+```text
+resource.type="cloud_run_revision"
+resource.labels.service_name="gmail-read-later"
+"login-event"
+```
+
+**Or apply it as a policy file**, which is the reproducible route and the one
+to use when rebuilding in a fresh project:
+
+```bash
+# Create (or reuse) an email notification channel, then note its ID
+gcloud beta monitoring channels create \
+    --display-name="Gmail Read Later alerts" \
+    --type=email \
+    --channel-labels=email_address=you@example.com
+
+# Fill CHANNEL_ID into login-alert.json below, then
+gcloud beta monitoring policies create --policy-from-file=login-alert.json
+```
+
+```json
+{
+  "displayName": "Gmail Read Later — Login Event",
+  "combiner": "OR",
+  "enabled": true,
+  "severity": "CRITICAL",
+  "conditions": [
+    {
+      "displayName": "login-event log line",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" resource.labels.service_name=\"gmail-read-later\" \"login-event\""
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "300s" },
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/gmailreadlaterapp/notificationChannels/CHANNEL_ID"
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Someone completed OAuth sign-in to the Gmail Read Later app. Triggered by the `login-event` log line emitted at /oauth2callback success on Cloud Run. Expected cadence: ~once per device per 7 days (session lifetime), plus new devices / after logout."
+  }
+}
+```
+
+Two settings are deliberate. `notificationRateLimit` at 300s stops a burst of
+sign-ins becoming a burst of email, and `autoClose` at 3600s closes the
+incident an hour later, because a login is an event rather than a condition
+that heals. Severity is CRITICAL so the mail is not filtered as routine.
+
+Expect roughly one alert per device per seven days — the session lifetime —
+plus one for each new device and each sign-in after a logout. Anything outside
+that pattern is the alert doing its job.
+
 ## Verify the deployment
 
 1. **Phone/iPad**: open the service URL → you're bounced to Google sign-in
@@ -126,6 +205,10 @@ Add that `/oauth2callback` URI in the
    both survive).
 4. **Add to Home Screen** on iOS: share sheet → Add to Home Screen → opens
    standalone with the app icon.
+5. **Login alert**: the sign-in in step 1 should produce an email within a
+   couple of minutes. If it does not, check the notification channel is
+   verified — an unverified email channel accepts the policy and silently
+   sends nothing.
 
 Note: each *new browser* must complete the Google sign-in once — that's
 the app login. The flow sends `prompt=select_account`, so the consent
@@ -152,6 +235,10 @@ gcloud run deploy gmail-read-later --source . --region us-central1
   and redeploys never force a re-login.
 - **OAuth client JSON**: Secret Manager secret mounted at
   `/secrets/credentials.json`, read-only.
+- **Login alert**: a Cloud Monitoring log-based alert matches the
+  `login-event` line and emails the owner on every sign-in (step 6). It
+  detects rather than prevents, and pairs with "Sign Out All Devices", which
+  bumps a persisted session epoch and invalidates every session at once.
 - **HTTPS**: Cloud Run terminates TLS; `SECURE_COOKIES=true` marks the
   session cookie `Secure`, and `ProxyFix` honors `X-Forwarded-Proto`.
 - **Cost**: `min-instances=0` + one small instance ≈ $0/month at

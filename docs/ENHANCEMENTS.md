@@ -198,6 +198,166 @@ pass with a single URL policy serving both privacy and same-origin protection.
 
 ---
 
+<a id="enh-07"></a>
+## ENH-07 — Drop the "App" suffix: rename everything to GmailReadLater
+
+**Priority:** High · **Effort:** ~half a day for the repo and local names; ~1 day more if the Google Cloud project is migrated too
+**Where:** the GitHub repository name, [README.md](../README.md), [CHANGELOG.md](../CHANGELOG.md), [package.json](../package.json), [docs/CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md), [docs/build_architecture_diagram.py](build_architecture_diagram.py) · **Regression net:** `pytest`, `npm test`
+**Source:** owner request, 2026-09-06
+
+### What it is
+
+The running app already calls itself "Gmail Read Later".
+[templates/base.html#L9](../templates/base.html#L9) sets that page title and
+[static/manifest.json](../static/manifest.json) installs the PWA under that
+name. The `App` suffix survives only in the names *around* the code: the
+GitHub repository, the working folder, the docstrings, and the Google Cloud
+project.
+
+No module, class, function, route or template carries the name, so the rename
+changes no behaviour and needs no test changes. What makes it more than a
+find-and-replace is that the name is spread across three tiers with very
+different costs.
+
+**Tier 1 — inside the repository. Mechanical, about 30 lines.**
+
+| Form | Count | Where |
+|------|-------|-------|
+| `Gmail Read Later App` / `Gmail Read Later application` | 17 | Module docstrings ([app.py#L2](../app.py#L2), [config.py#L5](../config.py#L5), [logger.py#L4](../logger.py#L4), [exceptions.py#L5](../exceptions.py#L5), [tests/conftest.py#L2](../tests/conftest.py#L2)), a log line ([app.py#L815](../app.py#L815)), [Dockerfile#L1](../Dockerfile#L1), [start_app.sh](../start_app.sh), and the heading or first line of README, CLAUDE.md, ARCHITECTURE.md, MOCKUPS.md |
+| `GmailReadLaterApp` | 9 | The clone and `cd` lines in README, the project-structure block, the five CHANGELOG compare links, and the example path in [KI-18](KNOWN_ISSUES.md#ki-18) |
+| `gmail-read-later-app` | 3 | The `name` field in [package.json](../package.json) and the two copies of it in `package-lock.json` |
+
+Two files change by name rather than by content:
+`GmailReadLaterApp.code-workspace`, and the diagram — the title string in
+[docs/build_architecture_diagram.py#L239](build_architecture_diagram.py) means
+`docs/architecture.drawio` and `docs/architecture.png` must be regenerated,
+not hand-edited.
+
+**Tier 2 — identities outside the repository, all under our control.**
+
+- **The GitHub repository.** Renaming is one setting. GitHub redirects the old
+  web and git URLs, so nothing breaks immediately, but it also releases
+  `GmailReadLaterApp` for anyone else to claim, which would kill the redirect.
+  So the local remote (`git remote set-url`) and the CHANGELOG compare links
+  should be updated in the same pass rather than left on the redirect.
+- **The working folder and its environments.** Both env directory names are
+  derived from the project path, so `~/Python-Envs/GmailReadLaterApp` and
+  `~/Node-Envs/GmailReadLaterApp` move with the folder, and the `.venv` and
+  `node_modules` symlinks must be repointed.
+- **Claude Code's per-project state** is keyed by the absolute project path,
+  so the folder rename orphans this project's history and memory unless that
+  directory is renamed to match.
+
+**Tier 3 — Google Cloud. Renaming in place is impossible; migrating is not.**
+
+Nothing in Google Cloud can be renamed. The project ID `gmailreadlaterapp` is
+fixed at creation (only the display name is editable), and bucket names are
+likewise immutable. So the only route to a clean `gmailreadlater` project is a
+**new project, a full rebuild inside it, a cutover, and deleting the old one.**
+
+That is a migration, not a blocker. Most of it is already written down: the
+"One-time setup" section of
+[CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md) is exactly this procedure,
+because it was written to be run against an empty project. Attach billing,
+enable the four APIs, create the bucket, create the three secrets, bind the
+four IAM roles, `gcloud run deploy`, set `APP_BASE_URL`. Perhaps an hour of
+commands, all of them idempotent and all of them recoverable.
+
+Four things sit outside that script and carry the actual cost:
+
+- **The OAuth consent screen must be built and published again**, and this is
+  the one step with an external dependency. The app requests `gmail.modify`,
+  a restricted scope, and
+  [GMAIL_SETUP.md](GMAIL_SETUP.md) records why the screen must reach "In
+  production": left in Testing, Google expires the refresh token after seven
+  days and the app demands a weekly re-login. The current project cleared that
+  bar some time ago. Whether a *new* project can still publish an unverified
+  app on a restricted scope as easily is not something the repository can
+  answer — **check it in the console before committing to the migration**, because
+  a verification queue would stall the whole item indefinitely. Everything
+  else here is reversible in minutes; this is not.
+- **Every existing token dies.** A new project means a new client ID, and
+  tokens are per-client. The drill is already step 1.4 of the deployment doc:
+  replace `credentials.json`, delete the local `token.json`, sign in once
+  locally, copy the fresh token into the new bucket. Fifteen minutes, and the
+  failure mode is a re-login rather than data loss.
+- **The custom domain has to be cut over.** `readlater.rahulragunathan.com` is
+  a Cloud Run direct domain mapping with auto-managed TLS
+  ([CHANGELOG.md](../CHANGELOG.md)). Moving it means deleting the mapping on
+  the old service, creating it against the new one, repointing DNS, and
+  waiting for a fresh certificate. The domain is the bookmark on the phone and
+  iPad, so this is the only window where the app is actually unavailable.
+  Worth noting that the domain **already reads `readlater`** — the public
+  identity needs no rename at all.
+- **The login tripwire must be rebuilt**: the alerting policy matching
+  `login-event` and its email notification channel, which needs verifying
+  again in the new project. Step 6 of
+  [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md) now carries the policy as
+  an applyable JSON file, so this is two commands rather than an archaeology
+  exercise. Only the `notificationChannels` ID and the project ID inside it
+  change.
+
+Two things carry over unchanged. The Cloud Run service is already
+`gmail-read-later`, and the three secrets (`gmail-oauth-client`,
+`gmail-flask-secret`, `gmail-allowed-email`) carry no suffix either, so both
+keep their names in the new project.
+
+Rollback is reasonable. Keep the old project running and untouched until the
+new one has served real traffic for a week; `gcloud projects delete` then soft
+deletes for 30 days, so even the final step is reversible.
+
+### Why it matters
+
+Consistency of naming, nothing more: the product says one thing and the
+repository says another, and every new doc has to pick one. Rated High at the
+owner's request. Measured against the scale at the top of this file it is
+closer to tidying, and nothing depends on it.
+
+What that rating has to survive is the gap between the tiers. Tier 1 and Tier 2
+are half a day and carry no risk. Tier 3 is a Google Cloud migration that
+touches the live OAuth client, the token store and the custom domain, for no
+functional gain whatsoever — the only thing it buys is that
+`gcloud config set project` stops saying `gmailreadlaterapp`.
+
+So the tiers are separable, and the item should be *scoped* before it is
+started:
+
+| Scope | Cost | Result |
+|-------|------|--------|
+| Tiers 1 and 2 only | ~half a day, no risk | Repo, GitHub and local folders are clean. Deployment docs still say `gmailreadlaterapp`. |
+| All three tiers | Above, plus a day of migration and a consent-screen unknown | Nothing anywhere says `App`. |
+
+Doing Tiers 1 and 2 alone is a complete, coherent piece of work, and it leaves
+Tier 3 available later without any rework. That is the recommended split unless
+the deployment documentation reading `gmailreadlaterapp` is itself the thing
+that grates.
+
+### Notes for the work
+
+- One branch, `feature/enh-07-rename`, carrying nothing else. A rename diff is
+  reviewed by skimming, so anything hidden in it will not be seen.
+- **Do not touch the string "Read Later" on its own.** It is the Gmail label
+  name (`READ_LATER_LABEL`), the `/browse/read-later` route, and
+  `readLaterLabel` in the JavaScript. Only the three forms in the table above
+  are in scope; a broad replace on "Read Later" would break the label lookup
+  against the live mailbox.
+- **Settle the scope question first** (the table above), and if Tier 3 is in,
+  check the consent-screen situation in the console before any other work
+  starts. It is the only step that can fail in a way nothing else can unblock.
+- Suggested order for Tiers 1 and 2: rename on GitHub, `git remote set-url`,
+  then the in-repo text, then regenerate the diagram, and do the local folder
+  and environment moves last — they break tooling paths while in flight.
+- Tier 3, if taken, is a separate pass after Tiers 1 and 2 have landed. Build
+  the new project alongside the old one and leave the old one serving until
+  the new one is verified; move DNS last. Read the log-based metric and
+  alerting policy out of the old project's console before deleting it, since
+  no file in this repository describes them.
+- Verification is the standard gate: `pytest`, `npm test`, `black` on the
+  touched `.py` files, and markdownlint on the touched docs. Then one manual
+  run to confirm `start_app.sh` and the header still read correctly.
+
+---
+
 <a id="enh-06"></a>
 ## ENH-06 — Dark mode, with a sun/moon toggle
 
