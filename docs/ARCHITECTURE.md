@@ -120,7 +120,7 @@ toggles rather than leaving them clickable with stale state.
 ## Deployment
 
 Locally: `python app.py` (Flask dev server, no auth gate, token on disk).
-Deployed: gunicorn (1 worker × 8 threads, non-root) in a `python:3.13-slim`
+Deployed: gunicorn (1 worker × 8 threads, non-root) in a `python:3.14-slim`
 container on Cloud Run with `min-instances=0 --max-instances=1`; TLS
 terminated by Cloud Run (`ProxyFix` honors `X-Forwarded-Proto`, not the
 spoofable `-Host`); OAuth client JSON and the Flask secret key mounted from
