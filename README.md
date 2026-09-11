@@ -53,7 +53,7 @@ app-level auth gate restricts it to one Google account.
 
 ## Prerequisites
 
-- Python 3.13
+- Python 3.14
 - A Google account with Gmail
 - A Google Cloud project with the Gmail API enabled (see
   [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md))

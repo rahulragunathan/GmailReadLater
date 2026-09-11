@@ -7,6 +7,41 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Container base image from `python:3.13-slim` to `python:3.14-slim`
+  ([#1](https://github.com/rahulragunathan/GmailReadLaterApp/pull/1)). The
+  suite passes on 3.14 and every runtime dependency resolves to a prebuilt
+  `cp314` wheel, so the slim image still needs no compiler.
+- `gunicorn` from 23.0.0 to 26.2.0, its ceiling moving from `<24.0.0` to
+  `<27.0.0`
+  ([#2](https://github.com/rahulragunathan/GmailReadLaterApp/pull/2)). The
+  only breaking change across 24-26 is the removal of the `eventlet` worker;
+  this deployment runs `gthread`. 26.1.0 also stops a reparented non-worker
+  child from being mistaken for a failed worker, which could halt a server
+  running as PID 1 in a container.
+- Dependency floors in `requirements.txt` and `requirements-dev.txt` raised
+  to the versions the existing ranges already resolved to
+  ([#2](https://github.com/rahulragunathan/GmailReadLaterApp/pull/2)). These
+  pin what is installed rather than change it.
+- `docs/ARCHITECTURE.md`, `README.md` and `CLAUDE.md` now name 3.14 as the
+  Python version, following the base image.
+
+### Added
+
+- `tests/test_container_python_version.py`, which reads the Dockerfile's
+  `FROM` line as the source of truth and fails when the three docs repeating
+  that version drift from it. The 3.14 bump touched only the Dockerfile and
+  left all three stale, with nothing to catch it.
+
+### Security
+
+- gunicorn 26 adds RFC 9110/9112 request-target and header validation, and
+  26.2.0 fixes an HTTP/2 flaw that let an untrusted client forge WSGI environ
+  entries. That fix is unreachable here — `http2_cleartext` defaults to `off`
+  and the app does not enable it — but the HTTP/1.1 hardening applies to
+  every request.
+
 ## [1.1.7] - 2026-09-06 — Legacy cruft removed
 
 ### Added

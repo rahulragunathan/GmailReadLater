@@ -6,7 +6,7 @@ Gmail Read Later App is a Python Flask web application for browsing and managing
 
 ## Tech Stack
 
-- **Backend**: Python 3.13+ with Flask 3.x
+- **Backend**: Python 3.14+ with Flask 3.x
 - **Gmail Integration**: Google API Python Client with OAuth 2.0
 - **Frontend**: Jinja2 templates, vanilla JavaScript, CSS3
 - **Environment**: a virtualenv at `.venv`, git-ignored, activated before any
