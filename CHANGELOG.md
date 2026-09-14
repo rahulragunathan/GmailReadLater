@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-09-14 — Python 3.14 and gunicorn 26
+
 ### Changed
 
 - Container base image from `python:3.13-slim` to `python:3.14-slim`
@@ -16,16 +18,19 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `gunicorn` from 23.0.0 to 26.2.0, its ceiling moving from `<24.0.0` to
   `<27.0.0`
   ([#2](https://github.com/rahulragunathan/GmailReadLaterApp/pull/2)). The
-  only breaking change across 24-26 is the removal of the `eventlet` worker;
-  this deployment runs `gthread`. 26.1.0 also stops a reparented non-worker
-  child from being mistaken for a failed worker, which could halt a server
-  running as PID 1 in a container.
+  one feature removed across 24-26 is the `eventlet` worker, and this
+  deployment runs `gthread`. The other breaking changes in 26.0.0 are stricter
+  request parsing, listed under Security. 26.1.0 also stops a reparented
+  non-worker child from being mistaken for a failed worker, which could halt a
+  server running as PID 1 in a container.
 - Dependency floors in `requirements.txt` and `requirements-dev.txt` raised
   to the versions the existing ranges already resolved to
   ([#2](https://github.com/rahulragunathan/GmailReadLaterApp/pull/2)). These
   pin what is installed rather than change it.
 - `docs/ARCHITECTURE.md`, `README.md` and `CLAUDE.md` now name 3.14 as the
-  Python version, following the base image.
+  Python version, following the base image. The two decoding failures
+  [KI-07](docs/KNOWN_ISSUES.md#ki-07) cites were re-checked on 3.14 and still
+  occur.
 
 ### Added
 
@@ -40,7 +45,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   26.2.0 fixes an HTTP/2 flaw that let an untrusted client forge WSGI environ
   entries. That fix is unreachable here — `http2_cleartext` defaults to `off`
   and the app does not enable it — but the HTTP/1.1 hardening applies to
-  every request.
+  every request. A malformed target, such as asterisk-form outside `OPTIONS`,
+  now gets a 400.
 
 ## [1.1.7] - 2026-09-06 — Legacy cruft removed
 
@@ -425,7 +431,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.7...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.8...HEAD
+[1.1.8]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...v1.1.5
