@@ -31,6 +31,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Python version, following the base image. The two decoding failures
   [KI-07](docs/KNOWN_ISSUES.md#ki-07) cites were re-checked on 3.14 and still
   occur.
+- `CLAUDE.md` describes the new landing route. `main` is now protected, so a
+  release lands by squash-merged pull request instead of a local merge.
 
 ### Added
 
