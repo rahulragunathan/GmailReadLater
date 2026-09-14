@@ -451,7 +451,7 @@ Gmail is initialized, so the fix is local to the `except` block.
             return None
 ```
 
-Verified on this repo's Python 3.13:
+Verified on this repo's Python 3.14:
 
 - `"café".encode("windows-1252")` round-tripped through base64 raises
   `UnicodeDecodeError` on `.decode("utf-8")`.

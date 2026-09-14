@@ -281,9 +281,12 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 
 ## Repository Conventions
 
-- **Default branch**: `main`, unprotected. A phase lands by local merge
-  (phase-workflow path A), then a `v<version>` tag. The repo allows merge,
-  squash and rebase, and does not auto-delete branches.
+- **Default branch**: `main`, protected, with the rules enforced on admins
+  too. Every change lands by pull request, and `main` requires linear history
+  and resolved conversations but no approving review. Linear history rejects
+  merge commits even though the repo setting allows them, so a PR lands by
+  squash. The `v<version>` tag goes on the squash commit after the merge. The
+  repo does not auto-delete branches.
 - **Deploy is the last release step.** After the tag and branch cleanup,
   redeploy to Cloud Run from a clean `main` — the command and its caveats are
   in
