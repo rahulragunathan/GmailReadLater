@@ -38,6 +38,6 @@ def test_readme_prerequisite_matches_the_container():
     assert f"- Python {container_python_version()}\n" in readme
 
 
-def test_claude_md_tech_stack_matches_the_container():
-    claude_md = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-    assert f"Python {container_python_version()}+ with Flask" in claude_md
+def test_agents_md_tech_stack_matches_the_container():
+    agents_md = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert f"Python {container_python_version()}+ with Flask" in agents_md

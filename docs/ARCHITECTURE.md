@@ -8,7 +8,7 @@ Run** (gunicorn container, scale-to-zero, app-level auth gate, OAuth token
 in GCS) — see [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
 A Firestore-backed sync layer was considered and deferred (batching already
 made browsing fast enough) — see "Decisions taken and not taken" in
-[CLAUDE.md](../CLAUDE.md).
+[AGENTS.md](../AGENTS.md).
 
 ![Architecture diagram](architecture.png)
 

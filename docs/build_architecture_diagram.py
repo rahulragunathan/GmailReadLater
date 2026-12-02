@@ -373,7 +373,7 @@ box(
     desc(
         "Deferred — Firestore-backed sync worker (Cloud Scheduler + Gmail "
         "history API), sanitized bodies prefetched, FastAPI port. Reasoning "
-        'in CLAUDE.md, "Decisions taken and not taken".',
+        'in AGENTS.md, "Decisions taken and not taken".',
         size=11,
     ),
     fill="#e0e0e0",

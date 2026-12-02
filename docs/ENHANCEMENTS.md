@@ -266,7 +266,7 @@ different costs.
 
 | Form | Count | Where |
 | ------ | ------- | ------- |
-| `Gmail Read Later App` / `Gmail Read Later application` | ~21 | Module docstrings (`app.py`, `config.py`, `logger.py`, `exceptions.py`, `tests/conftest.py`), a startup log line in `app.py`, the `Dockerfile` comment, `start_app.sh`, the diagram generator, and the heading or first line of README, CLAUDE.md, ARCHITECTURE.md and MOCKUPS.md |
+| `Gmail Read Later App` / `Gmail Read Later application` | ~21 | Module docstrings (`app.py`, `config.py`, `logger.py`, `exceptions.py`, `tests/conftest.py`), a startup log line in `app.py`, the `Dockerfile` comment, `start_app.sh`, the diagram generator, and the heading or first line of README, AGENTS.md, ARCHITECTURE.md and MOCKUPS.md |
 | `GmailReadLaterApp` | ~20 | The clone and `cd` lines and the project-structure block in README, the compare links at the foot of CHANGELOG, and pull-request links inside released CHANGELOG sections |
 | `gmail-read-later-app` | 3 | The `name` field in `package.json` and its two copies in `package-lock.json` |
 

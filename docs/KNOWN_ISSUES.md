@@ -967,7 +967,7 @@ same applies to renames and deletions.
 
 Put the label list behind a `CacheStore` like the other three, so
 `GMAIL_CACHE_TTL` governs it, or force a refresh when a label name fails to
-resolve. [ARCHITECTURE.md](ARCHITECTURE.md) and the project `CLAUDE.md`
+resolve. [ARCHITECTURE.md](ARCHITECTURE.md) and the project `AGENTS.md`
 describe the current behavior, so the fix must update both.
 
 For the ordering, build both values locally and publish the map before the

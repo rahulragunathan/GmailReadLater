@@ -42,12 +42,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - [ENH-07](docs/ENHANCEMENTS.md#enh-07) no longer names machine-specific
   paths, and its counts match the repository.
 - `.gitignore` ignores the whole `.claude/` folder.
+- The project instructions file is now `AGENTS.md`, renamed from `CLAUDE.md`
+  with no `CLAUDE.md` left behind, so Codex and Antigravity read it as well as
+  Claude Code. Every reference follows it, including
+  `tests/test_container_python_version.py` and the diagram source;
+  `docs/architecture.drawio` is regenerated. Links to `CLAUDE.md` inside
+  released sections below are left as they were.
 
 ### Fixed
 
 - `docs/ARCHITECTURE.md` said a failed single-message write never clears the
   shared label counts. They are kept only after a definitive rejection (400,
-  401, 403, 404), as `CLAUDE.md` and the code already said.
+  401, 403, 404), as the project instructions file and the code already said.
 
 ## [1.1.8] - 2026-09-14 — Python 3.14 and gunicorn 26
 

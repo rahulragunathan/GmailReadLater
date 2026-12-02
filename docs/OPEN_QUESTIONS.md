@@ -11,7 +11,7 @@ describe defined wrong behavior with a known fix is a bug: move it to
 Each entry has a stable ID. When one is settled it leaves this file: into the
 code plus a CHANGELOG entry if it changed anything, into KNOWN_ISSUES or
 ENHANCEMENTS if it became work, or into "Decisions taken and not taken" in
-[CLAUDE.md](../CLAUDE.md) if the answer was to do nothing. IDs are never
+[AGENTS.md](../AGENTS.md) if the answer was to do nothing. IDs are never
 reused.
 
 ## Kind
@@ -101,7 +101,7 @@ pass if `_wrap_credentials_refresh` stopped using the lock entirely, as long as
 the attribute still existed. The name claims coverage the body does not
 provide, which is worse than no test: it makes the area look checked.
 
-Lock-serialized refresh is one of the things [CLAUDE.md](../CLAUDE.md) lists
+Lock-serialized refresh is one of the things [AGENTS.md](../AGENTS.md) lists
 under thread safety, and it runs under gunicorn with eight threads.
 
 **What Settles It:** two threads coordinated with a barrier, asserting the
@@ -126,7 +126,7 @@ for testing route logic. The consequence is that no test proves the production
 configuration rejects anything: not a POST with no token, not one with an
 invalid token, on any of the mutation endpoints, `/logout`, or `/logout-all`.
 
-CSRF protection is listed in [CLAUDE.md](../CLAUDE.md) and in
+CSRF protection is listed in [AGENTS.md](../AGENTS.md) and in
 [ARCHITECTURE.md](ARCHITECTURE.md) as a security property of the app. Nothing
 currently prevents a change from removing it silently: an endpoint added
 without protection, or a `csrf.exempt` added for convenience.
