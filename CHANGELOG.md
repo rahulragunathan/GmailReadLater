@@ -46,8 +46,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with no `CLAUDE.md` left behind, so Codex and Antigravity read it as well as
   Claude Code. Every reference follows it, including
   `tests/test_container_python_version.py` and the diagram source;
-  `docs/architecture.drawio` is regenerated. Links to `CLAUDE.md` inside
-  released sections below are left as they were.
+  `docs/architecture.drawio` is regenerated. The one link to `CLAUDE.md` in an
+  earlier release (1.1.4's deploy-step note) now points at `AGENTS.md`, so it
+  does not break; the prose in earlier releases still names the file it had
+  then. `docs/architecture.png` is not re-rendered and still shows the old
+  name.
 
 ### Fixed
 
@@ -214,7 +217,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Cloud Run deploy is now the last step of the release process, after the
   tag and branch cleanup, and the footer version is how the deploy is
   verified. Documented in
-  [CLAUDE.md](CLAUDE.md#repository-conventions) and
+  [AGENTS.md](AGENTS.md#repository-conventions) and
   [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md#redeploying-after-code-changes),
   with the warning that `--source .` ships the working directory rather than
   the tag.
