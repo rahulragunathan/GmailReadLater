@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Project Overview
 
@@ -302,7 +302,7 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
   `docs/ARCHITECTURE.md` / this file are the present, and
   `docs/ROADMAP.md` with `KNOWN_ISSUES.md`, `ENHANCEMENTS.md` and
   `OPEN_QUESTIONS.md` are the future. A fact lives in exactly one of them.
-- **Root holds** `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `LICENSE`. Every
+- **Root holds** `README.md`, `AGENTS.md`, `CHANGELOG.md`, `LICENSE`. Every
   other doc lives in `docs/`, named in `ALL_CAPS.md`.
 - **This is a public repository.** Documentation describes a standard Python
   setup that anyone can follow. Machine-specific conventions — where a

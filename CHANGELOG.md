@@ -7,6 +7,57 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-12-02
+
+### Added
+
+- Roadmap entries from a fresh review of the code:
+  [KI-22](docs/KNOWN_ISSUES.md#ki-22) (the auth gate fails open without
+  `ALLOWED_USER_EMAIL`), [KI-23](docs/KNOWN_ISSUES.md#ki-23) (Select All
+  includes messages the sender filter hides),
+  [KI-24](docs/KNOWN_ISSUES.md#ki-24) (nested retries and no request
+  deadline), [KI-25](docs/KNOWN_ISSUES.md#ki-25) (a revoked refresh token
+  leaves the app failing until restart), [KI-26](docs/KNOWN_ISSUES.md#ki-26)
+  (an unknown label renders as an empty folder),
+  [KI-27](docs/KNOWN_ISSUES.md#ki-27) (list-control edge cases),
+  [ENH-08](docs/ENHANCEMENTS.md#enh-08) (CI) and
+  [ENH-09](docs/ENHANCEMENTS.md#enh-09) (attachments and inline images).
+
+### Changed
+
+- The roadmap files follow the current `project-docs` templates. Every known
+  issue now carries a Likelihood, a Path and an Area, and Steps To Reproduce;
+  ROADMAP sorts by severity, then likelihood. Every `Where` field cites a
+  greppable fragment instead of a line number, and `roadmap.py check` passes.
+  The phase note left ROADMAP's Status section.
+- [KI-07](docs/KNOWN_ISSUES.md#ki-07) re-rated from Medium to High: the blank
+  body is silent, and auto-mark-as-read then marks the message read.
+- [ENH-07](docs/ENHANCEMENTS.md#enh-07) re-rated from High to Low: a naming
+  clean-up is tidying on the priority scale.
+- [KI-10](docs/KNOWN_ISSUES.md#ki-10) records that the app's own bulk removals
+  trigger the skipped-message drift, and its code excerpt matches the current
+  `_load_message_page()`. [KI-20](docs/KNOWN_ISSUES.md#ki-20) and
+  [UNK-03](docs/OPEN_QUESTIONS.md#unk-03) describe the code after
+  `message-status.js` was extracted.
+- [ENH-07](docs/ENHANCEMENTS.md#enh-07) no longer names machine-specific
+  paths, and its counts match the repository.
+- `.gitignore` ignores the whole `.claude/` folder.
+- The project instructions file is now `AGENTS.md`, renamed from `CLAUDE.md`
+  with no `CLAUDE.md` left behind, so Codex and Antigravity read it as well as
+  Claude Code. Every reference follows it, including
+  `tests/test_container_python_version.py` and the diagram source;
+  `docs/architecture.drawio` is regenerated. The one link to `CLAUDE.md` in an
+  earlier release (1.1.4's deploy-step note) now points at `AGENTS.md`, so it
+  does not break; the prose in earlier releases still names the file it had
+  then. `docs/architecture.png` is not re-rendered and still shows the old
+  name.
+
+### Fixed
+
+- `docs/ARCHITECTURE.md` said a failed single-message write never clears the
+  shared label counts. They are kept only after a definitive rejection (400,
+  401, 403, 404), as the project instructions file and the code already said.
+
 ## [1.1.8] - 2026-09-14 — Python 3.14 and gunicorn 26
 
 ### Changed
@@ -166,7 +217,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A Cloud Run deploy is now the last step of the release process, after the
   tag and branch cleanup, and the footer version is how the deploy is
   verified. Documented in
-  [CLAUDE.md](CLAUDE.md#repository-conventions) and
+  [AGENTS.md](AGENTS.md#repository-conventions) and
   [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md#redeploying-after-code-changes),
   with the warning that `--source .` ships the working directory rather than
   the tag.
@@ -433,7 +484,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.8...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.9...HEAD
+[1.1.9]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...v1.1.6
