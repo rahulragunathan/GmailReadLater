@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.9] - 2026-12-02
+
 ### Added
 
 - Roadmap entries from a fresh review of the code:
@@ -30,6 +32,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   The phase note left ROADMAP's Status section.
 - [KI-07](docs/KNOWN_ISSUES.md#ki-07) re-rated from Medium to High: the blank
   body is silent, and auto-mark-as-read then marks the message read.
+- [ENH-07](docs/ENHANCEMENTS.md#enh-07) re-rated from High to Low: a naming
+  clean-up is tidying on the priority scale.
 - [KI-10](docs/KNOWN_ISSUES.md#ki-10) records that the app's own bulk removals
   trigger the skipped-message drift, and its code excerpt matches the current
   `_load_message_page()`. [KI-20](docs/KNOWN_ISSUES.md#ki-20) and
@@ -471,7 +475,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.8...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.9...HEAD
+[1.1.9]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...v1.1.6

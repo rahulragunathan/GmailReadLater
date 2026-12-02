@@ -25,7 +25,8 @@ never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
 **Last Updated**: 2026-12-02 (fresh code review: KI-22 to KI-27, ENH-08 and
-ENH-09 filed; every known issue given a Likelihood; KI-07 re-rated High)
+ENH-09 filed; every known issue given a Likelihood; KI-07 re-rated High,
+ENH-07 re-rated Low)
 
 ## Status
 
@@ -81,8 +82,8 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
 | [ENH-08](ENHANCEMENTS.md#enh-08) | Run the test suites in CI on every pull request | High | ~2 hours |
-| [ENH-07](ENHANCEMENTS.md#enh-07) | Drop the "App" suffix: rename everything to GmailReadLater | High | ~half a day, +1 day with the GCP migration |
 | [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
+| [ENH-07](ENHANCEMENTS.md#enh-07) | Drop the "App" suffix: rename everything to GmailReadLater | Low | ~half a day, +1 day with the GCP migration |
 | [ENH-09](ENHANCEMENTS.md#enh-09) | Show attachments and inline images | Low | ~2 days |
 
 ## Open Questions

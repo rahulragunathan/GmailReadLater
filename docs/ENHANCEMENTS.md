@@ -187,11 +187,65 @@ works, but CI starts from a clean checkout.
 
 ---
 
+<a id="enh-06"></a>
+
+## ENH-06 — Dark mode, with a sun/moon toggle
+
+**Priority:** Medium · **Effort:** ~half a session
+**Where:** [static/css/style.css](../static/css/style.css) — `:root {`, [templates/base.html](../templates/base.html) — `<link rel="stylesheet"`, [app.py](../app.py) — `MESSAGE_FRAME_PREAMBLE = (` · **Regression Net:** `tests/js/`, `tests/test_security_hardening.py`
+**Source:** owner request during manual verification of the sandboxed-iframe phase, 2026-09-06
+
+### What It Is
+
+The app has no dark mode. `:root` in `static/css/style.css` defines a single
+light palette and `body` is hardcoded to `#f5f5f5`; there is no
+`prefers-color-scheme` query, no `color-scheme` declaration, and no
+`data-theme` attribute anywhere in the CSS, templates or JavaScript.
+
+So this is not "add a toggle": the toggle is the last step. The work is:
+
+1. A dark value for each `:root` custom property, plus the hardcoded `body`
+   background.
+2. A theme mechanism: `data-theme="dark"` / `"light"` on the root element, with
+   `prefers-color-scheme` as the default when the attribute is absent. Define
+   the light palette on bare `:root` so nothing depends on a media query alone.
+3. Persistence in `localStorage`, applied before first paint so the page does
+   not flash light then switch.
+4. The control itself: a sun/moon button in the header in
+   `templates/base.html`, with an `aria-label` that reflects the current state.
+5. JS to drive it, in a nonced `<script>` block. The CSP has no
+   `'unsafe-inline'` for `script-src`, so an inline `on*=` handler will not run.
+
+### Why It Matters
+
+It is a reading app, used for newsletters, often in the evening. Everything
+else in the interface is already themed through custom properties, so the
+palette work is mechanical rather than invasive.
+
+### Notes For The Work
+
+**The email body is already handled and must stay that way.** The iframe
+preamble (`MESSAGE_FRAME_PREAMBLE` in `app.py`) pins the message to a white
+sheet regardless of how the app is styled, on purpose: emails assume a light
+background and auto-darkening their content is a lossy transform. Dark mode
+themes the chrome *around* the message. Do not extend theming into the iframe.
+
+Two things to check while in there. The `.loading-overlay` uses
+`rgba(0, 0, 0, 0.5)`, which reads differently against a dark ground. And
+`docs/MOCKUPS.md` documents the colour scheme; it will need the dark values
+alongside the light ones.
+
+A browser-level check is not needed; a jsdom test can assert that the toggle
+flips `data-theme` and that the choice survives a reload, which is the whole
+behaviour.
+
+---
+
 <a id="enh-07"></a>
 
 ## ENH-07 — Drop the "App" suffix: rename everything to GmailReadLater
 
-**Priority:** High · **Effort:** ~half a day, +1 day with the GCP migration
+**Priority:** Low · **Effort:** ~half a day, +1 day with the GCP migration
 **Where:** [README.md](../README.md) — `git clone git@github.com:rahulragunathan/GmailReadLaterApp.git`, [CHANGELOG.md](../CHANGELOG.md) — `[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare`, [package.json](../package.json) — `"name": "gmail-read-later-app"`, [build_architecture_diagram.py](build_architecture_diagram.py) — `"Gmail Read Later App — Architecture"`, [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md) · **Regression Net:** `pytest`, `npm test`
 **Source:** owner request, 2026-09-06
 
@@ -294,11 +348,11 @@ deletes for 30 days, so even the final step is reversible.
 ### Why It Matters
 
 Consistency of naming, nothing more: the product says one thing and the
-repository says another, and every new doc has to pick one. Rated High at the
-owner's request. Measured against the scale at the top of this file it is
-closer to Low, and nothing depends on it.
+repository says another, and every new doc has to pick one. That is tidying
+on the scale at the top of this file, so it is rated Low, and nothing depends
+on it.
 
-What that rating has to survive is the gap between the tiers. Tiers 1 and 2
+The cost is where the tiers differ. Tiers 1 and 2
 are half a day and carry no risk. Tier 3 is a Google Cloud migration that
 touches the live OAuth client, the token store and the custom domain, for no
 functional gain: the only thing it buys is that `gcloud config set project`
@@ -340,60 +394,6 @@ that grates.
 - Verification is the standard gate: `pytest`, `npm test`, `black` on the
   touched `.py` files, and markdownlint on the touched docs. Then one manual
   run to confirm `start_app.sh` and the header still read correctly.
-
----
-
-<a id="enh-06"></a>
-
-## ENH-06 — Dark mode, with a sun/moon toggle
-
-**Priority:** Medium · **Effort:** ~half a session
-**Where:** [static/css/style.css](../static/css/style.css) — `:root {`, [templates/base.html](../templates/base.html) — `<link rel="stylesheet"`, [app.py](../app.py) — `MESSAGE_FRAME_PREAMBLE = (` · **Regression Net:** `tests/js/`, `tests/test_security_hardening.py`
-**Source:** owner request during manual verification of the sandboxed-iframe phase, 2026-09-06
-
-### What It Is
-
-The app has no dark mode. `:root` in `static/css/style.css` defines a single
-light palette and `body` is hardcoded to `#f5f5f5`; there is no
-`prefers-color-scheme` query, no `color-scheme` declaration, and no
-`data-theme` attribute anywhere in the CSS, templates or JavaScript.
-
-So this is not "add a toggle": the toggle is the last step. The work is:
-
-1. A dark value for each `:root` custom property, plus the hardcoded `body`
-   background.
-2. A theme mechanism: `data-theme="dark"` / `"light"` on the root element, with
-   `prefers-color-scheme` as the default when the attribute is absent. Define
-   the light palette on bare `:root` so nothing depends on a media query alone.
-3. Persistence in `localStorage`, applied before first paint so the page does
-   not flash light then switch.
-4. The control itself: a sun/moon button in the header in
-   `templates/base.html`, with an `aria-label` that reflects the current state.
-5. JS to drive it, in a nonced `<script>` block. The CSP has no
-   `'unsafe-inline'` for `script-src`, so an inline `on*=` handler will not run.
-
-### Why It Matters
-
-It is a reading app, used for newsletters, often in the evening. Everything
-else in the interface is already themed through custom properties, so the
-palette work is mechanical rather than invasive.
-
-### Notes For The Work
-
-**The email body is already handled and must stay that way.** The iframe
-preamble (`MESSAGE_FRAME_PREAMBLE` in `app.py`) pins the message to a white
-sheet regardless of how the app is styled, on purpose: emails assume a light
-background and auto-darkening their content is a lossy transform. Dark mode
-themes the chrome *around* the message. Do not extend theming into the iframe.
-
-Two things to check while in there. The `.loading-overlay` uses
-`rgba(0, 0, 0, 0.5)`, which reads differently against a dark ground. And
-`docs/MOCKUPS.md` documents the colour scheme; it will need the dark values
-alongside the light ones.
-
-A browser-level check is not needed; a jsdom test can assert that the toggle
-flips `data-theme` and that the choice survives a reload, which is the whole
-behaviour.
 
 ---
 
