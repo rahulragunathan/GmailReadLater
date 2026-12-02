@@ -1,5 +1,7 @@
 # ROADMAP
 
+<!-- Vocabulary: use "Done" (never "Implemented"). Status terms: Done | In Progress | Planned | Blocked. -->
+
 **What's next.** This file holds only work that has not happened yet, at index
 level. It does not describe what shipped or how the code works today.
 
@@ -12,66 +14,62 @@ level. It does not describe what shipped or how the code works today.
 | How the code works now | [README.md](../README.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CLAUDE.md](../CLAUDE.md) |
 | Ideas considered and dropped | "Decisions taken and not taken" in [CLAUDE.md](../CLAUDE.md) |
 
-The tables below are **pointers, not summaries** — ID, title, rating, link.
+The tables below are **pointers, not summaries**: ID, title, rating, link.
 Nothing is described twice.
 
 An item's whole life is a move: it enters here and its supporting file
 together, and on completion is deleted from both, with the record written into
-CHANGELOG `[Unreleased]`. An item dropped rather than built moves to "Decisions
-taken and not taken". IDs are never reused. Nothing here looks backward —
-completed phases are CHANGELOG releases.
+the CHANGELOG release being prepared, or `[Unreleased]` where none is. An item
+dropped rather than built moves to "Decisions taken and not taken". IDs are
+never reused. Nothing here looks backward: completed phases are CHANGELOG
+releases.
 
-**Last Updated**: 2026-09-06 (KI-01, KI-02, KI-04 shipped in 1.1.6)
+**Last Updated**: 2026-12-02 (fresh code review: KI-22 to KI-27, ENH-08 and
+ENH-09 filed; every known issue given a Likelihood; KI-07 re-rated High)
 
 ## Status
 
-The app is complete and in daily use, deployed to Cloud Run on a custom domain
-behind an app-level auth gate, with a login-alert tripwire. Nothing below is
-required for it to keep working.
-
-The queue reflects the first external review the repository has had. Eight of
-the 17 known issues are High, all of them because they touch security, which
-this project rates at least High on principle. The three issues where a
-failure was reported as success or as an empty mailbox are fixed. Of the rest,
-KI-17 continues the swallowed-exception theme at the route layer, and several
-share a second root cause: client controls that act on a loaded page while
-claiming to act on a label.
-
-Three of the four enhancements are High. Two are security work; ENH-07 is a
-naming clean-up rated High at the owner's request. ENH-06 is a usability want,
-not a defect.
-
-### Phases
-
-No phase is in flight. ENH-03 and ENH-04 are the highest-rated candidates;
-ENH-06 is the next piece of user-facing work. ENH-07 is independent of all of
-them and is best done between phases, since it touches almost every file and
-conflicts with anything open.
+The app is complete and in daily use on Cloud Run behind the app-level auth
+gate. Nothing below is needed for it to keep working. The queue has three
+clusters. First, two defects can act on mail the reader did not mean to touch
+or expose it (KI-22, KI-23), and two silently corrupt what a message shows
+(KI-05, KI-07); these are the next fixes. Second, a set of deployment and
+session hardening items, all High under the security floor and all Rare.
+Third, the folder view's list controls, where KI-10, KI-11, KI-23 and UNK-01
+share one root cause: controls that act on the loaded page while the page
+claims to show the label. ENH-08 (CI) is cheap and makes every later fix safer.
 
 ## Known Issues
 
-Most severe first. Anything security-related is rated at least High. Severity
-definitions and full detail in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Most severe first, and within a severity the most likely first. Anything
+security-related is rated at least High. Both scales and full detail in
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-| ID | Issue | Severity |
-| ---- | ------- | ---------- |
-| [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | High |
-| [KI-06](KNOWN_ISSUES.md#ki-06) | Email URLs can still reach the app's own origin | High |
-| [KI-12](KNOWN_ISSUES.md#ki-12) | "Sign Out All Devices" can silently revert | High |
-| [KI-13](KNOWN_ISSUES.md#ki-13) | Re-authorization races the credential refresh | High |
-| [KI-14](KNOWN_ISSUES.md#ki-14) | The OAuth account check has no network timeout | High |
-| [KI-15](KNOWN_ISSUES.md#ki-15) | The auth gate can be enabled while session cookies stay non-Secure | High |
-| [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | High |
-| [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | High |
-| [KI-07](KNOWN_ISSUES.md#ki-07) | Legacy-encoded and attachment-backed bodies render blank | Medium |
-| [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Medium |
-| [KI-09](KNOWN_ISSUES.md#ki-09) | `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried | Medium |
-| [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Medium |
-| [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Medium |
-| [KI-16](KNOWN_ISSUES.md#ki-16) | Label names containing URL delimiters produce broken links | Medium |
-| [KI-17](KNOWN_ISSUES.md#ki-17) | Not-found and bad-request conditions are reported as 500 | Medium |
-| [KI-19](KNOWN_ISSUES.md#ki-19) | An in-flight read can repopulate the cache after a write invalidates it | Low |
-| [KI-20](KNOWN_ISSUES.md#ki-20) | Auto-mark-as-read waits for every remote image | Low |
+| ID | Issue | Likelihood | Severity |
+| ---- | ------- | ---------- | ---------- |
+| [KI-22](KNOWN_ISSUES.md#ki-22) | The auth gate fails open when `ALLOWED_USER_EMAIL` is missing or blank | Rare | Critical |
+| [KI-23](KNOWN_ISSUES.md#ki-23) | Select All includes messages hidden by the sender filter | Likely | High |
+| [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | Likely | High |
+| [KI-07](KNOWN_ISSUES.md#ki-07) | Legacy-encoded and attachment-backed bodies render blank | Likely | High |
+| [KI-06](KNOWN_ISSUES.md#ki-06) | Email URLs can still reach the app's own origin | Rare | High |
+| [KI-12](KNOWN_ISSUES.md#ki-12) | "Sign Out All Devices" can silently revert | Rare | High |
+| [KI-13](KNOWN_ISSUES.md#ki-13) | Re-authorization races the credential refresh | Rare | High |
+| [KI-14](KNOWN_ISSUES.md#ki-14) | The OAuth account check has no network timeout | Rare | High |
+| [KI-15](KNOWN_ISSUES.md#ki-15) | The auth gate can be enabled while session cookies stay non-Secure | Rare | High |
+| [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | Rare | High |
+| [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | Rare | High |
+| [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
+| [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
+| [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |
+| [KI-17](KNOWN_ISSUES.md#ki-17) | Not-found and bad-request conditions are reported as 500 | Likely | Medium |
+| [KI-09](KNOWN_ISSUES.md#ki-09) | `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried | Rare | Medium |
+| [KI-24](KNOWN_ISSUES.md#ki-24) | Nested retries multiply attempts, and no request has a deadline | Rare | Medium |
+| [KI-25](KNOWN_ISSUES.md#ki-25) | A revoked refresh token leaves the app failing with 500 until restart | Rare | Medium |
+| [KI-26](KNOWN_ISSUES.md#ki-26) | A label that does not resolve renders as an empty folder | Rare | Medium |
+| [KI-16](KNOWN_ISSUES.md#ki-16) | Label names containing URL delimiters produce broken links | Rare | Medium |
+| [KI-20](KNOWN_ISSUES.md#ki-20) | Auto-mark-as-read waits for every remote image | Likely | Low |
+| [KI-27](KNOWN_ISSUES.md#ki-27) | Edge cases in the folder view's list controls | Likely | Low |
+| [KI-19](KNOWN_ISSUES.md#ki-19) | An in-flight read can repopulate the cache after a write invalidates it | Rare | Low |
 
 ## Enhancements
 
@@ -82,21 +80,23 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | ---- | ------------- | ---------- | -------- |
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
+| [ENH-08](ENHANCEMENTS.md#enh-08) | Run the test suites in CI on every pull request | High | ~2 hours |
 | [ENH-07](ENHANCEMENTS.md#enh-07) | Drop the "App" suffix: rename everything to GmailReadLater | High | ~half a day, +1 day with the GCP migration |
 | [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
+| [ENH-09](ENHANCEMENTS.md#enh-09) | Show attachments and inline images | Low | ~2 days |
 
 ## Open Questions
 
-Decisions first, then verification gaps, then accepted risks, with
-security-related questions ahead of the rest within each kind. Kind definitions
-and the reasoning behind each in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+Decisions first, then verification gaps, then accepted risks. Security
+questions come first within their kind and are marked on their Kind line in
+[OPEN_QUESTIONS.md](OPEN_QUESTIONS.md), which also holds the reasoning.
 
 | ID | Question | Kind |
 | ---- | ---------- | ------ |
 | [UNK-01](OPEN_QUESTIONS.md#unk-01) | Should the list controls act on the whole label, or on what is loaded? | Decision |
-| [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification · Security |
-| [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification · Security |
-| [UNK-06](OPEN_QUESTIONS.md#unk-06) | What proves the email iframe's isolation holds? | Verification · Security |
+| [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification |
+| [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification |
+| [UNK-06](OPEN_QUESTIONS.md#unk-06) | What proves the email iframe's isolation holds? | Verification |
 | [UNK-03](OPEN_QUESTIONS.md#unk-03) | What does the JavaScript suite actually prove? | Verification |
 | [UNK-08](OPEN_QUESTIONS.md#unk-08) | Is retrying a trash call safe when the first attempt may have landed? | Verification |
 | [UNK-07](OPEN_QUESTIONS.md#unk-07) | An unclosed `<style>` swallows the rest of the message | Risk |

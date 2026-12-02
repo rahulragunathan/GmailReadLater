@@ -7,6 +7,44 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Roadmap entries from a fresh review of the code:
+  [KI-22](docs/KNOWN_ISSUES.md#ki-22) (the auth gate fails open without
+  `ALLOWED_USER_EMAIL`), [KI-23](docs/KNOWN_ISSUES.md#ki-23) (Select All
+  includes messages the sender filter hides),
+  [KI-24](docs/KNOWN_ISSUES.md#ki-24) (nested retries and no request
+  deadline), [KI-25](docs/KNOWN_ISSUES.md#ki-25) (a revoked refresh token
+  leaves the app failing until restart), [KI-26](docs/KNOWN_ISSUES.md#ki-26)
+  (an unknown label renders as an empty folder),
+  [KI-27](docs/KNOWN_ISSUES.md#ki-27) (list-control edge cases),
+  [ENH-08](docs/ENHANCEMENTS.md#enh-08) (CI) and
+  [ENH-09](docs/ENHANCEMENTS.md#enh-09) (attachments and inline images).
+
+### Changed
+
+- The roadmap files follow the current `project-docs` templates. Every known
+  issue now carries a Likelihood, a Path and an Area, and Steps To Reproduce;
+  ROADMAP sorts by severity, then likelihood. Every `Where` field cites a
+  greppable fragment instead of a line number, and `roadmap.py check` passes.
+  The phase note left ROADMAP's Status section.
+- [KI-07](docs/KNOWN_ISSUES.md#ki-07) re-rated from Medium to High: the blank
+  body is silent, and auto-mark-as-read then marks the message read.
+- [KI-10](docs/KNOWN_ISSUES.md#ki-10) records that the app's own bulk removals
+  trigger the skipped-message drift, and its code excerpt matches the current
+  `_load_message_page()`. [KI-20](docs/KNOWN_ISSUES.md#ki-20) and
+  [UNK-03](docs/OPEN_QUESTIONS.md#unk-03) describe the code after
+  `message-status.js` was extracted.
+- [ENH-07](docs/ENHANCEMENTS.md#enh-07) no longer names machine-specific
+  paths, and its counts match the repository.
+- `.gitignore` ignores the whole `.claude/` folder.
+
+### Fixed
+
+- `docs/ARCHITECTURE.md` said a failed single-message write never clears the
+  shared label counts. They are kept only after a definitive rejection (400,
+  401, 403, 404), as `CLAUDE.md` and the code already said.
+
 ## [1.1.8] - 2026-09-14 — Python 3.14 and gunicorn 26
 
 ### Changed

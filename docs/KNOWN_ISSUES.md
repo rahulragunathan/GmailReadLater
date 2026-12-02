@@ -3,13 +3,19 @@
 Open defects, most severe first. [ROADMAP.md](ROADMAP.md) carries the one-line
 index; this file carries enough detail to pick an item up without digging.
 
-Each entry has a stable ID — use it in branch names (`bugfix/ki-02-<slug>`)
-and in the CHANGELOG entry that closes it. When fixed, delete it from here and
-from the ROADMAP index; the record lives in [CHANGELOG.md](../CHANGELOG.md).
-IDs are never reused.
+Each entry has a stable ID. Use it in branch names (`bugfix/ki-02-<slug>`) and
+in the CHANGELOG entry that closes it. How an entry enters and closes is in
+[ROADMAP.md](ROADMAP.md). IDs are never reused.
 
-Every entry below came from the first external review of this repository
-(2026-09-04).
+Each entry names where it came from on its **Source** line.
+
+Severity and Likelihood are required, and ROADMAP mirrors them. Path and Area
+are optional; ROADMAP does not mirror them, and they do not change the order.
+
+**Steps To Reproduce** say how to make the defect happen, from a clean start.
+Steps that were run say what was observed; steps read from the code are marked
+`predicted, not run`. **Example Scenario** says why it matters, in this app's
+own terms.
 
 ## Severity
 
@@ -20,11 +26,168 @@ Every entry below came from the first external review of this repository
 | **Medium** | Wrong under conditions the operator can notice or work around. |
 | **Low** | Cosmetic, or wrong in a field nothing consumes. |
 
+**Severity is the consequence if it fires, and nothing about how often.**
+
 **Anything security-related is rated at least High**, whatever its blast radius
 looks like in isolation. Security defects compound: a disclosure that reads as
 cosmetic becomes the first step of a chain, and the cost of being wrong about
 one is not symmetric with the cost of fixing it. This floor overrides the
 descriptions above.
+
+## Likelihood
+
+| Level | Means |
+| ------- | ------- |
+| **Almost Always** | Anyone following the documented workflow hits it. |
+| **Likely** | Hit whenever a common condition holds — a second machine, an overlapping run, a particular option. |
+| **Rare** | Needs an unusual trigger, or only bites in combination with another failure. |
+
+Judge the harm, not the code path. A defect that is always present but harmful
+only in combination with another failure is `Rare`.
+
+## Path
+
+| Level | Means |
+| ------- | ------- |
+| **Happy Path** | The documented workflow, run normally, with ordinary inputs. |
+| **Unusual Input** | Odd but legal data: strange names, exotic formats, a rarely used option. |
+| **External Interference** | Another process or user writing the same files, a crash or kill mid-run, a hostile local writer, a filesystem quirk. |
+
+## Area
+
+| Level | Means |
+| ------- | ------- |
+| **Code** | The defect is in code that runs. |
+| **Docs** | The defect is in prose: a skill, a README, a comment. |
+| **Tests** | The defect is in a test or its fixture. |
+
+**A grouped entry** holds small findings that share one unit and one kind of
+defect. Its title names both, it is rated by its most severe member, and each
+member keeps its own bullet. Remove a member when it is fixed; close the entry
+when none is left.
+
+---
+
+<a id="ki-22"></a>
+
+## KI-22 — The auth gate fails open when `ALLOWED_USER_EMAIL` is missing or blank
+
+**Severity:** Critical
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [config.py](../config.py) — `ALLOWED_USER_EMAIL = (os.getenv(`, [app.py](../app.py) — `if not Config.ALLOWED_USER_EMAIL:`
+**Source:** in-session code review, 2026-12-02
+
+### What Happens
+
+The gate is opt-in. With no allowed email, every route is public:
+
+```python
+    if not Config.ALLOWED_USER_EMAIL:
+        return None
+```
+
+`Config` turns a missing **or blank** value into `None`:
+
+```python
+    ALLOWED_USER_EMAIL = (os.getenv("ALLOWED_USER_EMAIL") or "").strip() or None
+```
+
+Nothing ties the gate to the other signs of a public deployment. `Config`
+already refuses to start the gate on the debug signing key, but it accepts
+`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES=true` or
+`HOST=0.0.0.0` with no gate at all. The app then serves the owner's mailbox,
+with `gmail.modify` rights, to anyone who has the URL.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Start the app with `TOKEN_GCS_BUCKET` and `APP_BASE_URL=https://…` set and
+   `ALLOWED_USER_EMAIL` unset, or set to an empty string or a newline.
+2. From a browser with no session, open `/browse/read-later`.
+3. The folder renders. It should redirect to `/authorize`, or the app should
+   refuse to start.
+
+### Example Scenario
+
+A new secret version of `gmail-allowed-email` is created empty by mistake, or
+a redeploy rebuilds `--set-secrets` and drops the `ALLOWED_USER_EMAIL` mapping.
+The service keeps working, so nothing looks wrong. Every request is served
+without sign-in, there is no `login-event` line because nobody signs in, and so
+the login alert never fires.
+
+### Notes For A Fix
+
+Make the gate fail closed. In `Config`, raise when any public-deployment
+signal (`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES`, or a
+`HOST` that is not loopback) is present without `ALLOWED_USER_EMAIL`, the same
+way the secret-key check raises. Keep an explicit opt-out for local testing.
+Do this in the same pass as [KI-15](#ki-15): both are deployment invariants
+that `Config` should enforce, and one test module can cover both.
+`tests/test_cloud_run_config.py` is the natural home.
+
+---
+
+<a id="ki-23"></a>
+
+## KI-23 — Select All includes messages hidden by the sender filter
+
+**Severity:** High
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [static/js/message-management.js](../static/js/message-management.js) — `function initializeSelectAllButtons(`
+**Source:** in-session code review, 2026-12-02
+
+### What Happens
+
+Select All checks every checkbox on the page, including those inside cards the
+sender filter has hidden with `.filtered-out`:
+
+```javascript
+            selectAllBtn.addEventListener('click', function() {
+                const checkboxes = document.querySelectorAll('.message-checkbox');
+                checkboxes.forEach(cb => {
+                    cb.checked = true;
+                    state.selectedMessages.add(cb.dataset.messageId);
+                });
+```
+
+The bulk action then sends the hidden ids too. Delete moves them to Trash;
+Mark as Read and Remove from Read Later change them. The user sees only the
+filtered cards and has no sign that others were included, except the count in
+the confirm dialog.
+
+### Steps To Reproduce
+
+Run on 2026-12-02 as a jsdom test against the current
+`message-management.js`, with `fetch` faked:
+
+1. Render two cards, one from Alice (`a1`) and one from Bob (`b1`).
+2. In Filter by Sender, uncheck Bob. Bob's card gets `.filtered-out`.
+3. Press Select, then Select All, then Delete, and accept the confirm.
+4. Observed: the request body is `{"message_ids": ["a1", "b1"]}`. Expected:
+   `["a1"]`.
+
+### Example Scenario
+
+You filter a 100-message Read Later folder to one newsletter, read the visible
+issues, and press Select All, then Delete to clear them. The confirm says
+"delete 100 email(s)". You expect a dozen, but the number looks like a list
+size, so you accept it. Every message in the folder goes to Trash. They can be
+recovered for 30 days, but only if you notice.
+
+### Notes For A Fix
+
+Select only visible cards: `.message-card:not(.filtered-out) .message-checkbox`.
+Decide what happens to a selection when the filter changes after it was made:
+the safe rule is to drop hidden ids from `state.selectedMessages` in
+`applyFilter()`. A jsdom test like the reproduction above is the regression
+test; `tests/js/` has no coverage of selection today
+([UNK-03](OPEN_QUESTIONS.md#unk-03)). Bundle with [KI-11](#ki-11), which is
+the same button's other defect.
 
 ---
 
@@ -33,12 +196,15 @@ descriptions above.
 ## KI-05 — Plain-text message bodies are parsed as HTML
 
 **Severity:** High
-**Where:** [gmail_manager.py:959-1002](../gmail_manager.py#L959-L1002), [gmail_manager.py:880](../gmail_manager.py#L880)
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `return f"<pre>{plain_body}</pre>"`, [gmail_manager.py](../gmail_manager.py) — `return f"<pre>{decoded}</pre>"`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
-Plain text is interpolated into markup without escaping:
+Plain text is put into markup without escaping:
 
 ```python
         if html_body:
@@ -47,11 +213,22 @@ Plain text is interpolated into markup without escaping:
             return f"<pre>{plain_body}</pre>"
 ```
 
-`_get_message_body()` does the same for single-part `text/plain` messages. The
-result goes through `sanitize_html(body)` at line 880, which parses the whole
-thing as HTML. So characters that were literal text in the email become markup.
+`_get_message_body()` does the same for single-part `text/plain` messages.
+`_parse_message()` then passes the result to `sanitize_html(body)`, which
+parses the whole thing as HTML. So characters that were literal text in the
+email become markup.
 
-### Example scenario
+### Steps To Reproduce
+
+Run on 2026-12-02 against the current code:
+
+1. Build a `text/plain` part whose text is
+   `Reply to John <john@example.com> or see <https://example.com/x>.`
+2. Pass it through `_get_message_body()` and `sanitize_html()`.
+3. Observed: `<pre>Reply to John  or see .</pre>`. Both bracketed spans are
+   gone. Expected: the text, escaped.
+
+### Example Scenario
 
 A plain-text email contains the line:
 
@@ -61,9 +238,10 @@ Reply to <alice@example.com> if a < b and see <img src="https://tracker.example/
 
 Rendered, `<alice@example.com>` disappears as an unknown tag, `a < b` mangles
 the text that follows it, and the tracking pixel becomes a live image that
-fires on open — from a message that contained no HTML at all.
+fires on open, from a message that contained no HTML at all. Quoted replies
+(`On Monday, Alice <alice@example.com> wrote:`) lose the address every time.
 
-### Notes for a fix
+### Notes For A Fix
 
 Escape before wrapping:
 
@@ -73,11 +251,86 @@ Escape before wrapping:
 ```
 
 and the same in `_get_message_body()`'s single-part branch. `sanitize_html`
-runs afterwards and will not double-escape the already-escaped entities, but
-verify that with a test — `tests/test_sanitize_html.py` is the right home. A
+runs afterwards and will not double-escape the escaped entities, but verify
+that with a test. `tests/test_sanitize_html.py` is the right home. A
 plain-text message containing `<`, `>`, `&` and a fake `<img>` tag is the
 regression case. Related: [KI-06](#ki-06) and
 [ENH-04](ENHANCEMENTS.md#enh-04) both concern images that fire on open.
+
+---
+
+<a id="ki-07"></a>
+
+## KI-07 — Legacy-encoded and attachment-backed bodies render blank
+
+**Severity:** High
+**Likelihood:** Likely
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def _decode_body_data(`, [gmail_manager.py](../gmail_manager.py) — `def _extract_body_parts(`
+**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption; re-rated High in-session, 2026-12-02
+
+### What Happens
+
+`_decode_body_data()` assumes UTF-8 and assumes correct base64 padding:
+
+```python
+        try:
+            return base64.urlsafe_b64decode(data).decode("utf-8")
+        except Exception as e:
+            self.logger.warning(f"Error decoding {content_type} body: {e}")
+            return None
+```
+
+`_extract_body_parts()` never reads the part's `charset`, so nothing upstream
+corrects for it, and it ignores parts whose content arrives through
+`body.attachmentId` rather than `body.data`. Every failure returns `None`. The
+HTML part and the plain-text part of one message usually share a charset, so
+the fallback fails the same way.
+
+Rated High because the failure is silent: the page renders, the body is empty,
+and nothing says why. Three seconds later auto-mark-as-read marks the message
+read, so it also drops out of the unread count.
+
+### Steps To Reproduce
+
+Run on 2026-12-02 against the current code:
+
+1. Build a single-part `text/html` payload whose data is
+   `<p>Café crème</p>` encoded as ISO-8859-1, then base64url.
+2. Pass it through `_get_message_body()`.
+3. Observed: `''`, and the log line
+   `Error decoding message body: 'utf-8' codec can't decode byte 0xe9`.
+   Expected: the paragraph.
+
+Unpadded base64 fails the same way with `binascii.Error: Incorrect padding`
+(re-checked on Python 3.14 for the 1.1.8 release).
+
+### Example Scenario
+
+A newsletter sent as `Content-Type: text/html; charset=windows-1252`, common
+from older mailing-list software, opens with an empty body. Subject, sender
+and date render normally, which makes it look like an empty email rather than
+a decoding failure. The message is then marked read.
+
+### Notes For A Fix
+
+Read the charset from the part's `Content-Type` header (it is in
+`part["headers"]`), pass it into `_decode_body_data`, and fall back to UTF-8
+and then to `errors="replace"`, so a mis-declared charset degrades to mojibake
+rather than a blank page. Pad defensively before decoding:
+`data += "=" * (-len(data) % 4)`. The padding half is theoretical, since Gmail
+returns padded base64 today, but it is one line.
+
+The fix assumes Gmail returns `body.data` in the part's declared charset
+rather than transcoding it to UTF-8. Confirm that once against a real
+legacy-charset message before writing the test fixture around it.
+
+Attachment-backed text parts need a `messages.attachments.get` call, which is
+a larger change; [ENH-09](ENHANCEMENTS.md#enh-09) covers attachments in
+general. Either way, remove the silent blank: an explicit "body could not be
+loaded" message is the minimum. Tests fake Gmail at the HTTP boundary, so a
+canned windows-1252 message is a direct regression test.
 
 ---
 
@@ -86,30 +339,43 @@ regression case. Related: [KI-06](#ki-06) and
 ## KI-06 — Email URLs can still reach the app's own origin
 
 **Severity:** High
-**Where:** [gmail_manager.py](../gmail_manager.py) (`_img_attribute_allowed`, `sanitize_html`)
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def _img_attribute_allowed(`, [gmail_manager.py](../gmail_manager.py) — `class _PassthroughCSSSanitizer(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption; rescoped in the sandboxed-iframe phase
 
-### What happens
+### What Happens
 
 The email body renders in a `srcdoc` iframe. A `srcdoc` document resolves URLs
 against the **parent's** base URL and, carrying `allow-same-origin`, holds the
-parent's origin — so a URL naming the app is a same-origin request and the
+parent's origin. So a URL naming the app is a same-origin request and the
 session cookie goes with it. Opening a message is enough to fire it.
 
-The sandboxed-iframe phase closed the easy half: `_img_attribute_allowed`
-requires an `img` `src` to
-be an absolute `http(s)` URL, which drops `/authorize` and protocol-relative
-`//host/path`. Two routes remain open.
+`_img_attribute_allowed` requires an `img` `src` to be an absolute `http(s)`
+URL, which drops `/authorize` and protocol-relative `//host/path`. Two routes
+remain open.
 
 **An absolute URL naming the app's own origin.** The predicate asks only for a
 scheme, so `https://readlater.example/authorize` passes.
 
 **Any `url()` in CSS.** `<style>` blocks and inline styles pass through
-unparsed by design — that is the whole point of the iframe — so
+unparsed by design, which is the point of the iframe, so
 `background:url(/authorize)` or an absolute app URL inside a stylesheet is
 untouched by the sanitizer.
 
-### Example scenario
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Send yourself an HTML email containing
+   `<img src="https://<your-app-host>/authorize">` and
+   `<div style="background:url(/hierarchy/Media%20Archive)">x</div>`.
+2. Open it in the app with the browser's network panel open.
+3. Both requests go to the app's origin with the session cookie. Neither
+   should leave the frame.
+
+### Example Scenario
 
 An email carries ten `<img>` tags whose `src` is the app's own
 `https://<host>/authorize`. Opening it fires ten authenticated GETs, each
@@ -118,13 +384,13 @@ oldest ([ENH-03](ENHANCEMENTS.md#enh-03)), so an in-flight sign-in is evicted
 and fails. A CSS `background:url(/hierarchy/Media%20Archive)` does the same
 through a channel the `src` predicate never sees.
 
-### Notes for a fix
+### Notes For A Fix
 
 The remaining half needs an **origin-aware** URL policy, not a scheme check:
 reject any URL whose host matches the app's own (`APP_BASE_URL`, or
 `request.host` when it is unset). That is a small change to
-`_img_attribute_allowed`, but it makes the sanitizer configuration-dependent,
-which it currently is not — decide whether that coupling is acceptable.
+`_img_attribute_allowed`, but it makes the sanitizer depend on configuration,
+which it currently does not. Decide whether that coupling is acceptable.
 
 CSS `url()` is the harder half and cannot be fixed without parsing the CSS this
 design deliberately does not parse. The realistic options are to accept it, or
@@ -132,7 +398,7 @@ to pair it with [ENH-04](ENHANCEMENTS.md#enh-04), which has to walk CSS `url()`
 anyway to block remote images. Bundling the two is the sensible route: one CSS
 URL policy serving both privacy and same-origin protection.
 
-Note that removing `allow-same-origin` from the sandbox is **not** an option —
+Removing `allow-same-origin` from the sandbox is **not** an option:
 `static/js/message-frame.js` reads `contentDocument` to size the frame, so that
 trades a working feature for a partial fix.
 
@@ -143,10 +409,13 @@ trades a working feature for a partial fix.
 ## KI-12 — "Sign Out All Devices" can silently revert
 
 **Severity:** High
-**Where:** [app.py:147-173](../app.py#L147-L173)
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `def bump_session_epoch(`, [app.py](../app.py) — `def _load_epoch(`
 **Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 Two ways the persisted session epoch loses its value, both ending with revoked
 sessions becoming valid again.
@@ -155,6 +424,7 @@ sessions becoming valid again.
 
 ```python
 def bump_session_epoch():
+    """Invalidate all sessions by incrementing the persisted epoch + cache."""
     global _session_epoch
     with _epoch_lock:
         base = _session_epoch if _session_epoch is not None else _load_epoch()
@@ -180,17 +450,26 @@ def _load_epoch():
 ```
 
 Deleting or corrupting the epoch object resets it to 0, and cookies stamped
-with epoch 0 — every session issued before the first sign-out-everywhere —
-become valid again.
+with epoch 0, which is every session issued before the first
+sign-out-everywhere, become valid again.
 
-### Example scenario
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Sign in, then press Sign Out All Devices with an epoch store whose `save`
+   raises.
+2. Restart the app (or let Cloud Run scale to zero).
+3. A cookie issued before step 1 is accepted again. It should stay rejected.
+
+### Example Scenario
 
 You believe a device is compromised and press Sign Out All Devices. The GCS
 write fails; the page shows a 500 but you are signed out, which reads as
 success. Cloud Run scales to zero overnight, the next request cold-starts with
 the old epoch, and the attacker's cookie works again.
 
-### Notes for a fix
+### Notes For A Fix
 
 Persist first, publish second, so a failed write leaves both stores consistent
 and the caller's 500 is the truth:
@@ -203,7 +482,7 @@ and the caller's 500 is the truth:
 
 For the fail-open half, distinguish "never initialized" from "unreadable".
 Writing the epoch once at first startup means a later absence is an error, not
-a default, and should refuse to serve rather than resetting to 0. A random
+a default, and the app should refuse to serve rather than reset to 0. A random
 persisted generation instead of a counter removes the guessability too, though
 the epoch is not attacker-supplied, so that is defence in depth rather than a
 fix.
@@ -218,10 +497,13 @@ one whose `load` returns junk.
 ## KI-13 — Re-authorization races the credential refresh
 
 **Severity:** High
-**Where:** [gmail_auth.py:124-150](../gmail_auth.py#L124-L150), [gmail_auth.py:200-255](../gmail_auth.py#L200-L255), [gmail_auth.py:266-284](../gmail_auth.py#L266-L284)
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def handle_oauth_callback(`, [gmail_auth.py](../gmail_auth.py) — `def _save_credentials(`, [gmail_auth.py](../gmail_auth.py) — `def _wrap_credentials_refresh(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 `_wrap_credentials_refresh` serializes refreshes under `_refresh_lock`, and
 those refreshes write the new token back to the store. But
@@ -229,29 +511,38 @@ those refreshes write the new token back to the store. But
 lock, and `_save_credentials` reads mutable `self.creds` rather than an
 explicitly passed object. Two unsynchronized writers to the same token.
 
-### Example scenario
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Hold a request in flight whose credentials are expired, so it refreshes.
+2. Complete a new OAuth callback on another thread while that refresh runs.
+3. The token store can end up holding the old refresh token, or a mix of the
+   two. It should hold the newly authorized token.
+
+### Example Scenario
 
 You sign in again while a request is in flight on another thread. That request
 refreshes the old credentials and, holding the refresh lock, writes them to the
-token store — after the callback has already stored the newly authorized
-token. The store now holds the old refresh token. Worse, it can interleave the
-other way: the callback replaces `self.creds` while a refresh save is midway
-through reading it, and the file gets a mix.
+token store after the callback has already stored the newly authorized token.
+The store now holds the old refresh token. It can also interleave the other
+way: the callback replaces `self.creds` while a refresh save is midway through
+reading it, and the store gets a mix.
 
 Under `min-instances=0` with one worker and eight threads this needs a
 coincidence, but re-authorization is exactly when other requests are in flight,
 because it usually follows a failure.
 
-### Notes for a fix
+### Notes For A Fix
 
 Take `_refresh_lock` around every credential replacement and every persist, not
 just the refresh path, and make `_save_credentials(creds)` take the object to
 save rather than reading `self.creds`. Then the only question is which write
 wins, and the lock answers it.
 
-Note that [UNK-04](OPEN_QUESTIONS.md#unk-04) records that the existing
-serialization test does not actually exercise concurrency, so this area has
-less coverage than it looks. Write the concurrency test first.
+[UNK-04](OPEN_QUESTIONS.md#unk-04) records that the existing serialization test
+does not exercise concurrency, so this area has less coverage than it looks.
+Write the concurrency test first.
 
 ---
 
@@ -260,10 +551,13 @@ less coverage than it looks. Write the concurrency test first.
 ## KI-14 — The OAuth account check has no network timeout
 
 **Severity:** High
-**Where:** [gmail_auth.py:286-290](../gmail_auth.py#L286-L290)
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _account_email_for(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 ```python
     def _account_email_for(self, creds) -> str:
@@ -273,22 +567,31 @@ less coverage than it looks. Write the concurrency test first.
         return profile.get("emailAddress", "")
 ```
 
-`authenticate()` goes to some trouble to give every request a fresh
-`AuthorizedHttp` carrying a socket timeout, precisely so a blackholed
-connection cannot pin a worker thread. This call bypasses all of it: no
-`http=`, no `requestBuilder`, so the client library's default transport with no
-timeout.
+`authenticate()` gives every request a fresh `AuthorizedHttp` carrying a socket
+timeout, so a blackholed connection cannot pin a worker thread. This call
+bypasses all of it: no `http=`, no `requestBuilder`, so the client library's
+default transport with no timeout.
 
 It runs inside the OAuth callback, on the path that decides whether to save a
 token.
 
-### Example scenario
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Point the OAuth callback at a Gmail endpoint that accepts the connection
+   and never answers (a fake transport in a test).
+2. Complete a sign-in.
+3. The callback request never returns. It should fail after
+   `GMAIL_API_TIMEOUT` seconds.
+
+### Example Scenario
 
 A network path to Google stalls without resetting. The `getProfile` call hangs.
 The gunicorn worker has eight threads; a few stuck sign-in attempts take a
 meaningful share of them, and there is only one instance.
 
-### Notes for a fix
+### Notes For A Fix
 
 Reuse the transport factory `authenticate()` already builds. It is a closure
 over `creds` and `timeout` today; lifting it to a small method that returns a
@@ -302,10 +605,13 @@ use it, and removes the duplication at the same time.
 ## KI-15 — The auth gate can be enabled while session cookies stay non-Secure
 
 **Severity:** High
-**Where:** [config.py:70](../config.py#L70), [app.py:105-110](../app.py#L105-L110)
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [config.py](../config.py) — `SECURE_COOKIES = os.getenv(`, [app.py](../app.py) — `app.config["SESSION_COOKIE_SECURE"]`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 `Config` refuses to start when `ALLOWED_USER_EMAIL` is set without an explicit
 `FLASK_SECRET_KEY`, because the gate must not run on a known signing key. It
@@ -322,21 +628,31 @@ app.config["SESSION_COOKIE_SECURE"] = Config.SECURE_COOKIES
 So a deployment that sets the gate but forgets `SECURE_COOKIES=true` runs
 publicly with a session cookie the browser will send over plain HTTP.
 
-### Example scenario
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Start the app with `ALLOWED_USER_EMAIL` and `FLASK_SECRET_KEY` set and
+   `SECURE_COOKIES` unset.
+2. Sign in and inspect the session cookie.
+3. It has no `Secure` attribute. The app should have refused to start.
+
+### Example Scenario
 
 A redeploy rebuilds the env vars from a shorter command line and drops
-`SECURE_COOKIES`. Everything still works — Cloud Run serves HTTPS, the gate
-still gates — so nothing looks wrong. The owner's session cookie, the one that
-grants full mailbox access, is now eligible for transmission in clear text on
-any downgraded request.
+`SECURE_COOKIES`. Everything still works (Cloud Run serves HTTPS, the gate
+still gates), so nothing looks wrong. The owner's session cookie, the one that
+grants full mailbox access, can now be sent in clear text on any downgraded
+request.
 
-### Notes for a fix
+### Notes For A Fix
 
 Make the invariant explicit where the others already live, in `Config`: require
 `SECURE_COOKIES` whenever `ALLOWED_USER_EMAIL` is set or `APP_BASE_URL` is
 `https://`, and raise the same way the secret-key check does. Keep an explicit
-opt-out for the case of testing the gate locally over HTTP, so the check is
-enforceable rather than something to work around by unsetting the gate.
+opt-out for testing the gate locally over HTTP, so the check is enforceable
+rather than something to work around by unsetting the gate. Fix together with
+[KI-22](#ki-22).
 
 ---
 
@@ -345,10 +661,13 @@ enforceable rather than something to work around by unsetting the gate.
 ## KI-18 — The local token file is written non-atomically and world-readable
 
 **Severity:** High
-**Where:** [token_store.py:31-34](../token_store.py#L31-L34)
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [token_store.py](../token_store.py) — `with open(self.path, "w") as fh:`
 **Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 ```python
     def save(self, data: str):
@@ -360,21 +679,29 @@ enforceable rather than something to work around by unsetting the gate.
 Two problems in one line. `open(..., "w")` truncates the only copy of the token
 before writing, so a crash or a full disk between truncate and write leaves an
 empty or half-written `token.json` and no way back except a full re-auth. And
-the file is created at `0666 & ~umask`, which is `0644` under the usual `022` —
-verified as `0644` in this checkout. `token.json` holds a refresh token
-granting full `gmail.modify` access.
+the file is created at `0666 & ~umask`, which is `0644` under the usual `022`.
+`token.json` holds a refresh token granting full `gmail.modify` access.
 
 This is the local development path. Deployed, `GcsTokenStore` is used instead
 and bucket IAM governs access.
 
-### Example scenario
+### Steps To Reproduce
 
-On a shared machine, another local account reads
-`GmailReadLaterApp/token.json` and uses the refresh token to read the mailbox
-from anywhere, with no sign-in — so no `login-event` line, and no email alert.
-The tripwire only sees sign-ins through the app.
+`predicted, not run` (the `0644` mode was observed in a checkout on
+2026-09-04)
 
-### Notes for a fix
+1. Delete `token.json` and sign in locally under a `022` umask.
+2. Run `ls -l token.json`.
+3. Observed mode `-rw-r--r--`. Expected `-rw-------`.
+
+### Example Scenario
+
+On a shared machine, another local account reads the project's `token.json`
+and uses the refresh token to read the mailbox from anywhere, with no sign-in,
+so no `login-event` line and no email alert. The tripwire only sees sign-ins
+through the app.
+
+### Notes For A Fix
 
 Write to a temporary file in the same directory with mode `0600`, flush and
 `fsync`, then `os.replace()` onto the destination. That fixes atomicity and
@@ -390,8 +717,9 @@ permissions together:
 ```
 
 `os.open`'s mode is masked by the umask like any other create, so add an
-explicit `os.chmod(self.path, 0o600)` — which also tightens an existing
-`token.json` that was created the old way.
+explicit `os.chmod(self.path, 0o600)`, which also tightens an existing
+`token.json` created the old way. The same store writes the local
+`session_epoch` file, so it gets the fix for free.
 
 ---
 
@@ -400,10 +728,13 @@ explicit `os.chmod(self.path, 0o600)` — which also tightens an existing
 ## KI-21 — A missing credentials file returns HTTP 200 and discloses its path
 
 **Severity:** High
-**Where:** [app.py:295-310](../app.py#L295-L310)
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `except FileNotFoundError as e:`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 ```python
     except FileNotFoundError as e:
@@ -411,196 +742,35 @@ explicit `os.chmod(self.path, 0o600)` — which also tightens an existing
         return render_template("error.html", error=str(e))
 ```
 
-Two things go wrong. `str(e)` on a `FileNotFoundError` includes the path, so
-the rendered page names `/secrets/credentials.json` — and `/authorize` is in
-`AUTH_EXEMPT_ENDPOINTS`, so any anonymous caller can read it. And no status
-code is returned, so Flask sends 200: monitoring records a successful request
-for a service that cannot authenticate anyone.
+Two things go wrong. `str(e)` includes the path, so the rendered page names
+`/secrets/credentials.json`, and `/authorize` is in `AUTH_EXEMPT_ENDPOINTS`, so
+any anonymous caller can read it. And no status code is returned, so Flask
+sends 200: monitoring records a successful request for a service that cannot
+authenticate anyone.
 
-### Example scenario
+### Steps To Reproduce
 
-A Secret Manager mount fails on a new revision. The service is completely
-broken, but Cloud Run's error-rate graph stays flat because every `/authorize`
-hit is a 200. The first sign is that sign-in does not work.
+`predicted, not run`
 
-### Notes for a fix
+1. Start the app with `CREDENTIALS_FILE` pointing at a path that does not
+   exist.
+2. With no session, open `/authorize`.
+3. The response is 200 and the page shows the path. It should be 503 with a
+   generic message.
 
-Log the detail, render the generic error page, and return 503 — the service
-really is unavailable rather than the request being wrong. The rest of the app
-already follows this pattern; `@page_handler`'s generic message is the model.
-The route is deliberately outside the decorator because it must work before
-Gmail is initialized, so the fix is local to the `except` block.
+### Example Scenario
 
-<a id="ki-07"></a>
+A Secret Manager mount fails on a new revision. The service is broken, but
+Cloud Run's error-rate graph stays flat because every `/authorize` hit is a
+200. The first sign is that sign-in does not work.
 
-## KI-07 — Legacy-encoded and attachment-backed bodies render blank
+### Notes For A Fix
 
-**Severity:** Medium
-**Where:** [gmail_manager.py:897-957](../gmail_manager.py#L897-L957)
-**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
-
-### What happens
-
-`_decode_body_data()` assumes UTF-8 and assumes correct base64 padding:
-
-```python
-        try:
-            return base64.urlsafe_b64decode(data).decode("utf-8")
-        except Exception as e:
-            self.logger.warning(f"Error decoding {content_type} body: {e}")
-            return None
-```
-
-Verified on this repo's Python 3.14:
-
-- `"café".encode("windows-1252")` round-tripped through base64 raises
-  `UnicodeDecodeError` on `.decode("utf-8")`.
-- Unpadded base64 raises `binascii.Error: Incorrect padding`.
-
-`_extract_body_parts()` never reads the part's `charset`, so nothing upstream
-corrects for it, and it ignores parts whose content arrives through
-`body.attachmentId` rather than `body.data`. Every failure returns `None`, and
-the HTML part and the plain-text part of one message usually share a charset,
-so the fallback fails the same way.
-
-### Example scenario
-
-A newsletter sent as `Content-Type: text/html; charset=windows-1252` — common
-from older mailing-list software — opens with an empty body. Subject, sender
-and date render normally, which makes it look like an empty email rather than
-a decoding failure. A warning goes to the log; nothing reaches the page.
-
-### Notes for a fix
-
-Read the charset from the part's `Content-Type` header (it is in
-`part["headers"]`), pass it into `_decode_body_data`, and fall back to UTF-8
-and then to `errors="replace"` so a mis-declared charset degrades to mojibake
-rather than a blank page. Pad defensively before decoding:
-`data += "=" * (-len(data) % 4)`. The padding half is theoretical — Gmail
-returns padded base64 today — but it is one line.
-
-Attachment-backed text parts need a `messages.attachments.get` call, which is
-a larger change; decide whether they are worth supporting or whether an
-explicit "body could not be loaded" message is enough. Either way the current
-silent blank is the thing to remove. Tests fake Gmail at the HTTP boundary, so
-a canned windows-1252 message is a direct regression test.
-
----
-
-<a id="ki-08"></a>
-
-## KI-08 — The label list never expires
-
-**Severity:** Medium
-**Where:** [gmail_manager.py:670-692](../gmail_manager.py#L670-L692)
-**Source:** gpt-5.6-sol — repo review, workflow adoption
-
-### What happens
-
-```python
-    def get_labels(self, use_cache: bool = True) -> List[Dict]:
-        if use_cache and self._labels_cache is not None:
-            return self._labels_cache
-        ...
-        self._labels_cache = labels
-        self._label_map_cache = {label["id"]: label["name"] for label in labels}
-```
-
-`_labels_cache` is assigned in `__init__` and in `get_labels`, and nowhere
-else. Nothing clears it, and it has no TTL, so the label list is frozen at
-whatever Gmail returned on the first request of the process. `GMAIL_CACHE_TTL`
-does not apply.
-
-The two caches are also published in the wrong order: `_labels_cache` is set
-first, so another thread can see labels as cached, skip the rebuild, and get
-`{}` from `get_label_map()`. Summaries built in that window cache raw label
-ids where names belong.
-
-### Example scenario
-
-You add `Media Archive/Tech/AI` in Gmail and refresh the app. The folder does
-not appear. It will not appear until Cloud Run cold-starts, which on
-`min-instances=0` might be the next morning, or never during a busy day. The
-same applies to renames and deletions.
-
-### Notes for a fix
-
-Put the label list behind a `CacheStore` like the other three, so
-`GMAIL_CACHE_TTL` governs it, or force a refresh when a configured label name
-fails to resolve. The docstring and
-[ARCHITECTURE.md](ARCHITECTURE.md) said the cache was "cleared on label
-changes"; both were corrected to describe the real behavior when this issue
-was filed, so the fix must update them again.
-
-For the ordering, build both values locally and publish the map before the
-marker the fast path reads:
-
-```python
-        label_map = {label["id"]: label["name"] for label in labels}
-        self._label_map_cache = label_map
-        self._labels_cache = labels      # published last
-```
-
-`app.py`'s `init_gmail()` already uses that publish-last idiom for `service`
-and `gmail_manager`; match it.
-
----
-
-<a id="ki-09"></a>
-
-## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried
-
-**Severity:** Medium
-**Where:** [gmail_manager.py:389-480](../gmail_manager.py#L389-L480), [gmail_manager.py:663-668](../gmail_manager.py#L663-L668)
-**Source:** gpt-5.6-sol — repo review, workflow adoption
-
-### What happens
-
-Two separate defects in the same retry machinery.
-
-**The configured retry count is inert.** Eleven methods carry a bare
-`@retry_with_backoff()`, which binds `max_retries=DEFAULT_MAX_RETRIES` — the
-literal `3` — at import time:
-
-```python
-def retry_with_backoff(
-    max_retries: int = DEFAULT_MAX_RETRIES,
-    ...
-```
-
-`Config.GMAIL_MAX_RETRIES` (default 5, and set to 5 in `.env.example`) reaches
-`GmailManager.__init__` and is stored as `self.max_retries`, but only
-`_batched_fetch()` reads it. So the setting governs batch re-batching and
-nothing else: not `get_labels`, not message listing or details, not single
-mutations, not `batchModify`.
-
-**Gmail's retryable 403s are treated as permanent.** Only 429 and 5xx are
-retried. Gmail also returns HTTP 403 with reasons `rateLimitExceeded` and
-`userRateLimitExceeded`, which
-[Google's error guidance](https://developers.google.com/workspace/gmail/api/guides/handle-errors)
-says to handle with exponential backoff. Here they fall straight through to
-placeholders, zero counts, or a failed change.
-
-### Example scenario
-
-You set `GMAIL_MAX_RETRIES=5` after seeing transient failures, restart, and
-nothing changes: every path except batch re-batching still gives up after
-three. Separately, a burst of bulk actions trips Gmail's per-user rate limit,
-which answers 403 `userRateLimitExceeded`; the app treats it as a permanent
-error and the operation fails outright instead of backing off.
-
-### Notes for a fix
-
-Make retrying instance-aware rather than decoration-time — a helper method
-that reads `self.max_retries`, or a decorator that resolves the count from
-`self` at call time. Then extend the retryable set to parse the `HttpError`
-reason and include the two documented rate-limit reasons, in both
-`retry_with_backoff` and `_is_retryable_item`. Honour `Retry-After` when Gmail
-sends it, and add jitter so concurrent threads do not retry in lockstep.
-
-Note the second-order effect: `max_retries` is stored on the manager, and
-constructing a second `GmailManager` changes the batch retry count seen by
-existing ones. Worth checking while in there.
+Log the detail, render the generic error page, and return 503: the service
+really is unavailable, rather than the request being wrong. `@page_handler`'s
+generic message is the model. The route is deliberately outside the decorator
+because it must work before Gmail is initialized, so the fix is local to the
+`except` block.
 
 ---
 
@@ -609,49 +779,71 @@ existing ones. Worth checking while in there.
 ## KI-10 — Offset pagination rescans the label and can skip or duplicate messages
 
 **Severity:** Medium
-**Where:** [app.py:471-488](../app.py#L471-L488), [app.py:703-716](../app.py#L703-L716), [gmail_manager.py:740-783](../gmail_manager.py#L740-L783)
-**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [app.py](../app.py) — `def _load_message_page(`, [gmail_manager.py](../gmail_manager.py) — `def get_label_messages(`, [static/js/message-management.js](../static/js/message-management.js) — `function initializeInfiniteScroll(`
+**Source:** gpt-5.6-sol, gemini-3.1-pro-high — repo review, workflow adoption; app-triggered drift added in-session, 2026-12-02
 
-### What happens
+### What Happens
 
 `_load_message_page()` pages with a Python slice over the complete id list:
 
 ```python
 def _load_message_page(label_path: str, offset: int = 0) -> dict:
-    messages = gmail_manager.get_label_messages(label_path, recursive=False)
+    ...
+    messages = gmail_manager.get_label_messages(label_path)
     chunk = messages[offset : offset + Config.MESSAGES_PER_PAGE]
 ```
 
-`get_label_messages()` with `max_results=None` walks `nextPageToken` to
-exhaustion, 500 ids per call, and nothing caches the result. Two consequences:
+`get_label_messages()` with `max_results=None` walks `nextPageToken` to the
+end, 500 ids per call, and nothing caches the result. Two consequences:
 
 - **Cost.** Showing messages 100–200 costs the same as showing 0–100, and both
   pay for the entire label, every time.
-- **Correctness.** The numeric offset addresses a list that Gmail may have
-  reordered between requests. New mail arriving at the head shifts everything
-  down by one, so the next chunk repeats a message; archiving one shifts the
-  other way and a message is skipped.
+- **Correctness.** The numeric offset addresses a list that may have changed
+  between requests. New mail at the head shifts everything down, so the next
+  chunk repeats a message; a removal shifts the other way and a message is
+  skipped.
 
-### Example scenario
+The app triggers the skip itself. A bulk Delete or Remove from Read Later
+removes cards from the page, but the sentinel's `data-next-offset` is not
+reduced, so the next scroll fetch starts that many messages too far into the
+shorter list.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Open a folder holding more than `MESSAGES_PER_PAGE` messages.
+2. Select ten loaded cards and Delete them.
+3. Scroll to load the next chunk.
+4. Messages 101–110 of the original order never appear. Expected: the next
+   chunk starts where the visible list ends.
+
+### Example Scenario
 
 A folder holds 3,000 messages. Opening it makes 6 `messages.list` round-trips
 before a single summary is fetched. Scrolling to the bottom costs roughly 180
-`messages.list` calls returning ids that are immediately discarded. Meanwhile a
-newsletter arrives; the message that was at index 99 moves to 100 and appears
-twice in the list you are reading.
+`messages.list` calls returning ids that are thrown away. Meanwhile you clear
+twenty read newsletters with a bulk delete, and the next twenty messages are
+skipped without any sign.
 
-### Notes for a fix
+### Notes For A Fix
 
 Page with Gmail's own `pageToken` instead of a numeric offset: the fragment
 endpoint returns the next page token rather than `next_offset`, and
-`static/js/message-management.js` carries it back. That fixes both halves at
-once, because a token addresses a position in Gmail's own ordering.
+`static/js/message-management.js` carries it back. That fixes cost and the
+external-change drift together, because a token addresses a position in
+Gmail's own ordering. Check how a token behaves after the app's own removals
+before relying on it for that case; the cheap client-side fix (reduce the
+offset by the number of cards removed) may still be needed.
 
 Two things it changes. `total_count` comes from `len(messages)` today and would
 have to come from `get_label_counts()`. And the contract of
 `/api/hierarchy/<path>/messages` changes, which the infinite-scroll code
-depends on and which has no JavaScript test — see
-[UNK-03](OPEN_QUESTIONS.md#unk-03).
+depends on and which has no JavaScript test (see
+[UNK-03](OPEN_QUESTIONS.md#unk-03)).
 
 A caching-only fix (hold the id list in a `CacheStore` per label) removes the
 repeat cost but not the skip-and-duplicate behavior, and adds a window where
@@ -665,10 +857,13 @@ complete one.
 ## KI-11 — Select All past 100 messages makes every bulk action fail
 
 **Severity:** Medium
-**Where:** [app.py:631-642](../app.py#L631-L642), [static/js/message-management.js:238-353](../static/js/message-management.js#L238-L353)
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [app.py](../app.py) — `if len(message_ids) > 100:`, [static/js/message-management.js](../static/js/message-management.js) — `function initializeSelectAllButtons(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 The server caps a bulk request at 100 ids:
 
@@ -679,74 +874,114 @@ The server caps a bulk request at 100 ids:
 
 The client has no matching limit. Infinite scroll appends cards without bound,
 Select All selects every rendered checkbox, and the whole request is rejected.
-Nothing is chunked and nothing partially succeeds — the action fails
-completely.
+Nothing is chunked and nothing partly succeeds.
 
 The cap is also well below what Gmail supports: `batchModify` accepts up to
 1,000 ids in one call, and the app already uses it.
 
-### Example scenario
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Open a folder holding more than 100 messages and scroll once, so more than
+   100 cards are loaded.
+2. Press Select, Select All, then Mark as Read.
+3. The alert says "Maximum 100 messages per bulk operation" and nothing
+   changes. Expected: every loaded message is marked read.
+
+### Example Scenario
 
 You open a 400-message folder, scroll to the bottom to load it all, press
-Select All, and press Mark as Read. You get "Maximum 100 messages" and nothing
-is marked. The only way through is to select 100 at a time by hand, four
-times, which is precisely what Select All exists to avoid.
+Select All, and press Mark as Read. You get the error and nothing is marked.
+The only way through is to select 100 at a time by hand, four times, which is
+what Select All exists to avoid.
 
-### Notes for a fix
+### Notes For A Fix
 
-Chunk on the client — split the selected ids into batches the server accepts,
-issue them in sequence, and aggregate the per-message results the bulk
-endpoints already return. `applyBulkResultToDom` already handles partial
-results, so the aggregation has somewhere to go.
+Chunk on the client: split the selected ids into batches the server accepts,
+send them in sequence, and combine the per-message results the bulk endpoints
+already return. `applyBulkResultToDom` already handles partial results, so the
+combined result has somewhere to go.
 
-Raising the server cap toward Gmail's own limit is the complementary half, but
-do it deliberately: the cap also bounds the work one request can ask for, and
-bulk trash still sends one `trash()` per message through the batch endpoint
-rather than a single call. Related: [UNK-01](OPEN_QUESTIONS.md#unk-01) asks
-what these controls should act on in the first place.
+Raising the server cap toward Gmail's own limit is the other half, but do it
+deliberately: the cap also bounds the work one request can ask for, and bulk
+trash still sends one `trash()` per message through the batch endpoint.
+Related: [KI-23](#ki-23) is the same button's other defect, and
+[UNK-01](OPEN_QUESTIONS.md#unk-01) asks what these controls should act on in
+the first place.
 
 ---
 
-<a id="ki-16"></a>
+<a id="ki-08"></a>
 
-## KI-16 — Label names containing URL delimiters produce broken links
+## KI-08 — The label list never expires
 
 **Severity:** Medium
-**Where:** [templates/hierarchy.html:7-12](../templates/hierarchy.html#L7-L12), [templates/hierarchy.html:41-59](../templates/hierarchy.html#L41-L59)
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def get_labels(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
-Label names are concatenated straight into `href`:
+```python
+    def get_labels(self, use_cache: bool = True) -> List[Dict]:
+        if use_cache and self._labels_cache is not None:
+            return self._labels_cache
 
-```html
-        <a href="/hierarchy/{{ crumb.path }}">{{ crumb.name }}</a>
+        results = self.service.users().labels().list(userId="me").execute()
+        labels = results.get("labels", [])
+        self._labels_cache = labels
+        self._label_map_cache = {label["id"]: label["name"] for label in labels}
+        return labels
 ```
 
-```html
-        <a href="/hierarchy/{{ child.name }}" class="folder-card">
+`_labels_cache` is assigned in `__init__` and in `get_labels`, and nowhere
+else. Nothing clears it, and it has no TTL, so the label list is frozen at
+whatever Gmail returned on the first request of the process. `GMAIL_CACHE_TTL`
+does not apply.
+
+The two caches are also published in the wrong order: `_labels_cache` is set
+first, so another thread can see labels as cached, skip the rebuild, and get
+`{}` from `get_label_map()`. Summaries built in that window cache raw label
+ids where names belong.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Open the app, so the label list is cached.
+2. In Gmail, create `Media Archive/New` and file a message under it.
+3. Reload `/browse/media-archive`. The folder does not appear until the
+   process restarts. Expected: it appears within `GMAIL_CACHE_TTL`.
+
+### Example Scenario
+
+You add `Media Archive/Tech/AI` in Gmail and refresh the app. The folder does
+not appear. It will not appear until Cloud Run cold-starts, which on
+`min-instances=0` might be the next morning, or never during a busy day. The
+same applies to renames and deletions.
+
+### Notes For A Fix
+
+Put the label list behind a `CacheStore` like the other three, so
+`GMAIL_CACHE_TTL` governs it, or force a refresh when a label name fails to
+resolve. [ARCHITECTURE.md](ARCHITECTURE.md) and the project `CLAUDE.md`
+describe the current behavior, so the fix must update both.
+
+For the ordering, build both values locally and publish the map before the
+marker the fast path reads:
+
+```python
+        label_map = {label["id"]: label["name"] for label in labels}
+        self._label_map_cache = label_map
+        self._labels_cache = labels      # published last
 ```
 
-Jinja's autoescaping handles HTML entities, not URL encoding. A label
-containing `#` truncates at the fragment, `?` starts a query string, and a
-stray `%` can form an invalid escape sequence. Gmail allows all three in label
-names.
-
-### Example scenario
-
-A label named `Media Archive/Tech/C# and .NET` renders as
-`/hierarchy/Media Archive/Tech/C# and .NET`. The browser sends
-`/hierarchy/Media Archive/Tech/C`, the app looks up a label that does not
-exist, and the folder appears empty. Nothing indicates that the link was the
-problem.
-
-### Notes for a fix
-
-Build both links with `url_for("hierarchy", label_path=...)`, which
-percent-encodes the path segment. Check the other direction too: the route is
-`<path:label_path>`, so Flask decodes it back, but `%` in a label name is worth
-a round-trip test. Add a fixture label containing `#`, `?`, `%` and a space to
-the route tests.
+`app.py`'s `init_gmail()` already uses that publish-last idiom for `service`
+and `gmail_manager`; match it. Related: [KI-26](#ki-26), where a label that
+does not resolve renders as an empty folder.
 
 ---
 
@@ -755,10 +990,13 @@ the route tests.
 ## KI-17 — Not-found and bad-request conditions are reported as 500
 
 **Severity:** Medium
-**Where:** [app.py:447-468](../app.py#L447-L468), [app.py:602-628](../app.py#L602-L628), [app.py:631-652](../app.py#L631-L652)
-**Source:** gpt-5.6-sol — repo review, workflow adoption
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [app.py](../app.py) — `def page_handler(`, [app.py](../app.py) — `def api_handler(`, [app.py](../app.py) — `def validate_message_ids(`
+**Source:** gpt-5.6-sol — repo review, workflow adoption; transport-failure note from gpt-5.6-sol — phase review, KI-01/KI-02/KI-04 phase
 
-### What happens
+### What Happens
 
 Both handlers end in a catch-all that flattens everything to a server error.
 
@@ -776,11 +1014,14 @@ of "that message is gone". `exceptions.py` defines `NotFoundError` mapped to
 404; nothing raises it here.
 
 `api_handler` does the same to client errors. `request.get_json()` raises
-werkzeug's `BadRequest` on malformed JSON or a wrong content type — an
-`HTTPException`, not a `GmailAppError` — so it falls to:
+werkzeug's `BadRequest` or `UnsupportedMediaType` on malformed JSON or a wrong
+content type. Those are `HTTPException`s, not `GmailAppError`s, so they fall
+to:
 
 ```python
         except Exception as e:
+            # Log the detail; return a generic message so internal exception
+            # text (paths, library internals) never reaches the client.
             logger.error(f"Unexpected error in {func.__name__}: {e}")
             return api_error("An unexpected error occurred.")
 ```
@@ -789,73 +1030,355 @@ which answers 500. A JSON list or integer body reaches `data.get(...)` and
 raises `AttributeError` the same way, and an unhashable element in
 `message_ids` fails later inside `dict.fromkeys`.
 
-### Example scenario
+**Transport failures below `HttpError` land here too.** `api_handler`
+translates a `googleapiclient` `HttpError` into `GmailAPIError` (502), but an
+exhausted `socket.timeout`, `ssl.SSLError`, `ConnectionError` or other
+`OSError` escapes `@retry_with_backoff` and falls through to the generic 500.
+So a Gmail outage reports 502 when it answers with a status line and 500 when
+the connection dies: two codes for one failure mode.
 
-You open a bookmarked message that you deleted from your phone. The page says
-"Something went wrong", suggesting the app is broken rather than the message
-being in Trash. Meanwhile the monitoring signal is wrong in both directions:
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Open `/message/<id>` with a well-formed hex id that Gmail does not have,
+   for example a message deleted forever from Trash.
+2. The page says "Something went wrong" with status 500. Expected: a 404
+   page saying the message is gone.
+
+(A message that is only in Trash still loads: trash is a label, so
+`messages.get` succeeds.)
+
+### Example Scenario
+
+You open a bookmarked message whose Trash copy Gmail has since purged. The
+page says "Something went wrong", suggesting the app is broken rather than the
+message being gone. Meanwhile the monitoring signal is wrong in both directions:
 client mistakes inflate the 500 rate, and a real 500 is harder to spot.
 
-### Notes for a fix
+### Notes For A Fix
 
 Map Gmail's 404 to `NotFoundError` where the message is fetched, and let
-`page_handler` render a 404 page for it. Have `page_handler` also treat
-credential failure as a reason to re-authorize rather than a generic error.
+`page_handler` render a 404 page for it.
 
 For the API side, parse the body with `request.get_json(silent=True)` and raise
 `ValidationError` when it is `None` or not a dict, and validate each id as a
 hex string in `validate_message_ids` before anything downstream can choke on
 it. `api_handler` should let `HTTPException` through rather than swallowing it.
 
-**Transport failures below `HttpError` also land here.** The KI-01/KI-02/KI-04
-phase gave `api_handler` a clause translating a `googleapiclient` `HttpError`
-into `GmailAPIError` (502), but an exhausted `socket.timeout`, `ssl.SSLError`,
-`ConnectionError` or other `OSError` escapes `@retry_with_backoff` and still
-falls through to the generic 500. So a Gmail outage reports 502 when it
-answers with a status line and 500 when the connection simply dies, which is
-an inconsistency in the same failure mode. Widening that clause to
-`except (HttpError, OSError)` catches all of them — `SSLError`, `TimeoutError`
-and `ConnectionError` are all `OSError` subclasses — but it would also relabel
-genuinely local I/O errors as "Gmail API error occurred", so decide the
-message and the boundary together with the 404 mapping above rather than
-separately.
-
-**Source (this note):** gpt-5.6-sol — phase review, KI-01/KI-02/KI-04 phase
+Widening the `HttpError` clause to `except (HttpError, OSError)` catches the
+transport failures (`SSLError`, `TimeoutError` and `ConnectionError` are all
+`OSError` subclasses), but it would also relabel local I/O errors as "Gmail API
+error occurred". Decide the message and the boundary together with the 404
+mapping above. Credential failure is a separate case: see [KI-25](#ki-25).
 
 ---
 
-<a id="ki-19"></a>
+<a id="ki-09"></a>
 
-## KI-19 — An in-flight read can repopulate the cache after a write invalidates it
+## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried
 
-**Severity:** Low
-**Where:** [gmail_manager.py:548-565](../gmail_manager.py#L548-L565), [gmail_manager.py:786-818](../gmail_manager.py#L786-L818), [gmail_manager.py:1236-1284](../gmail_manager.py#L1236-L1284)
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Happy Path
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def retry_with_backoff(`, [gmail_manager.py](../gmail_manager.py) — `def _is_retryable_item(`, [config.py](../config.py) — `GMAIL_MAX_RETRIES = int(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
-Reads fetch and then store; writes invalidate. Nothing orders the two. Thread A
-fetches a message's metadata, thread B marks it read and removes its cache
-entry, then thread A stores the response it fetched before the change. The
-stale state stays cached for the full TTL.
+Two separate defects in the same retry machinery.
 
-### Example scenario
+**The configured retry count is inert.** Every decorated method carries a bare
+`@retry_with_backoff()`, which binds `max_retries=DEFAULT_MAX_RETRIES`, the
+literal `3`, at import time:
 
-You mark a message read from the folder view while another tab is loading the
-same folder. The other tab's in-flight fetch lands after the invalidation and
-re-caches the message as unread. The bold subject comes back on the next
-render and stays for up to `GMAIL_CACHE_TTL` — 900 seconds by default.
+```python
+def retry_with_backoff(
+    max_retries: int = DEFAULT_MAX_RETRIES,
+    initial_delay: float = DEFAULT_RETRY_DELAY,
+    backoff_factor: float = DEFAULT_BACKOFF_FACTOR,
+):
+```
 
-Rated Low because one user with one instance rarely produces the interleaving,
-and the visible effect is a stale unread dot rather than a wrong action.
+`Config.GMAIL_MAX_RETRIES` (default 5, and set to 5 in `.env.example`) reaches
+`GmailManager.__init__` and is stored as `max_retries`, but only
+`_batched_fetch()` reads it. So the setting governs batch re-batching and
+nothing else: not `get_labels`, not message listing or details, not single
+writes, not `batchModify`. `config.py` and `README.md` both describe it as the
+retry count for failed API calls. `GmailManager.request_timeout` is the same
+kind of dead setting: it is stored and logged, and the real timeout is set in
+`gmail_auth.py`.
 
-### Notes for a fix
+**Gmail's retryable 403s are treated as permanent.** Only 429 and 5xx are
+retried. Gmail also returns HTTP 403 with reasons `rateLimitExceeded` and
+`userRateLimitExceeded`, which
+[Google's error guidance](https://developers.google.com/workspace/gmail/api/guides/handle-errors)
+says to handle with exponential backoff. Here they fall straight through to
+placeholders, zero counts, or a failed change.
 
-A per-key generation counter is the standard answer: record the generation when
-the read starts, bump it on every invalidation, and store the response only if
-the generation is unchanged. `CacheStore` would carry the counter alongside the
-value. Do this only if the stale-state reports become real, since the machinery
-costs more than the symptom.
+Rated Rare: the defects are always present, but they only cost anything when
+Gmail is already failing.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Set `GMAIL_MAX_RETRIES=0` and restart.
+2. Fake a `get_labels` call that fails with 503 four times, then succeeds.
+3. The call succeeds after four attempts. Expected: it fails after one.
+
+### Example Scenario
+
+You set `GMAIL_MAX_RETRIES=5` after seeing transient failures, restart, and
+nothing changes: every path except batch re-batching still gives up after
+three retries. Separately, a burst of bulk actions trips Gmail's per-user rate
+limit, which answers 403 `userRateLimitExceeded`; the app treats it as a
+permanent error and the operation fails outright instead of backing off.
+
+### Notes For A Fix
+
+Make retrying instance-aware rather than decoration-time: a helper method that
+reads `self.max_retries`, or a decorator that resolves the count from `self`
+at call time. Then extend the retryable set to parse the `HttpError` reason
+and include the two documented rate-limit reasons, in both
+`retry_with_backoff` and `_is_retryable_item`. Honour `Retry-After` when Gmail
+sends it, and add jitter so concurrent threads do not retry in lockstep.
+
+`max_retries` is stored on the class, so constructing a second `GmailManager`
+changes the batch retry count seen by existing ones. Fix that in the same
+pass. Do this together with [KI-24](#ki-24): the same redesign should decide
+where retries happen and how long a request may spend on them.
+
+---
+
+<a id="ki-24"></a>
+
+## KI-24 — Nested retries multiply attempts, and no request has a deadline
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def retry_with_backoff(`, [gmail_auth.py](../gmail_auth.py) — `return httplib2.Http(timeout=timeout)`, [Dockerfile](../Dockerfile) — `--timeout 120`
+**Source:** in-session code review, 2026-12-02
+
+### What Happens
+
+Decorated methods call other decorated methods, and each layer retries on its
+own:
+
+- `add_label` and `remove_label` call `_require_label_id`, which calls
+  `get_labels`. Both are decorated.
+- `get_label_messages` calls `get_label_id`, which calls `get_labels`.
+- `_batched_fetch` calls the decorated `_execute_batch` once per chunk of 10,
+  in sequence, and a chunk that fails after its retries does not stop the next
+  chunk from trying.
+
+Each attempt can wait the full socket timeout, `GMAIL_API_TIMEOUT` (60 s by
+default). Nothing bounds the total time a request spends on retries. Cloud Run
+ends a request after 300 s (the deployment sets no `--timeout`), and gunicorn's
+`gthread` worker does not time out single requests, so a stuck request holds
+one of the eight threads until the socket gives up.
+
+### Steps To Reproduce
+
+Run on 2026-12-02 against the current `retry_with_backoff`, with `time.sleep`
+stubbed:
+
+1. Decorate `inner()` so it always raises `socket.timeout`, and decorate
+   `outer()` so it calls `inner()`.
+2. Call `outer()`.
+3. Observed: `inner` ran 16 times and `outer` 4 times. Expected: one layer of
+   retries, 4 attempts in all.
+
+### Example Scenario
+
+Gmail's API accepts connections and stops answering. You open a folder. The
+page needs 10 summary chunks; each chunk makes 4 attempts at up to 60 s each,
+so the request could run for about 40 minutes. Cloud Run cuts it at 5 minutes
+with a 504. You reload twice, and three of the eight threads are now stuck on
+the same outage, so the rest of the app slows too.
+
+### Notes For A Fix
+
+Retry at one layer only. The natural layer is the outermost call that talks to
+Gmail; inner helpers such as `get_labels` should not retry when called from a
+method that already does. Then give each request a deadline, for example a
+time budget checked before each retry and each chunk, so a dead upstream fails
+fast with a 502 instead of a 504. Consider a short circuit-breaker: after a
+whole chunk fails on transport errors, skip the remaining chunks and render
+placeholders. Fix with [KI-09](#ki-09), since both change
+`retry_with_backoff`. [UNK-08](OPEN_QUESTIONS.md#unk-08) asks whether retrying
+writes is safe at all, which the same redesign should settle.
+
+---
+
+<a id="ki-25"></a>
+
+## KI-25 — A revoked refresh token leaves the app failing with 500 until restart
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `def init_gmail(`, [gmail_auth.py](../gmail_auth.py) — `def needs_authorization(`
+**Source:** in-session code review, 2026-12-02
+
+### What Happens
+
+`init_gmail()` checks `needs_authorization()` only when it builds the service.
+After that the service is cached for the life of the process:
+
+```python
+    global service, gmail_manager
+    if service is not None:
+        return
+```
+
+When the stored refresh token stops working (revoked in the Google account,
+password change, or the consent screen left in Testing), the next access-token
+refresh raises `google.auth.exceptions.RefreshError` inside a Gmail call. That
+is neither an `HttpError` nor an `OSError`, so `@retry_with_backoff` re-raises
+it at once, and the handlers turn it into a generic 500: "Something went
+wrong." on pages and "An unexpected error occurred." on the API. Nothing drops
+the cached service or sends the browser to `/authorize`, so every request
+fails the same way until the owner visits `/authorize` by hand or the process
+restarts.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Sign in, so the service is cached.
+2. Revoke the app's access at <https://myaccount.google.com/permissions>.
+3. Wait for the access token to expire (up to an hour), then open any folder.
+4. Every page shows "Something went wrong." Expected: a redirect to
+   `/authorize`.
+
+### Example Scenario
+
+You remove the app from your Google account's third-party access list while
+cleaning up, then open the app on your phone. It shows "Something went wrong"
+on every page. The fix (sign in again) is one click away, but nothing tells
+you; the only clue is a `RefreshError` in the Cloud Run log.
+
+### Notes For A Fix
+
+Catch `RefreshError` in `page_handler` and `api_handler`, reset `service` and
+`gmail_manager` under `_gmail_init_lock` (the OAuth callback already does
+this), and treat it as `AuthorizationRequired`: redirect pages to
+`/authorize`, answer the API with 401. A route test can drive it by having
+`FakeGmailManager` raise `RefreshError`. [KI-17](#ki-17) is the wider status
+mapping in the same two handlers; do them in one pass.
+
+---
+
+<a id="ki-26"></a>
+
+## KI-26 — A label that does not resolve renders as an empty folder
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [app.py](../app.py) — `def hierarchy(`, [gmail_manager.py](../gmail_manager.py) — `def get_immediate_children(`
+**Source:** in-session code review, 2026-12-02
+
+### What Happens
+
+`hierarchy()` never checks that `label_path` names a real label.
+`get_immediate_children()` returns no children for an unknown name, and
+`get_label_messages()` returns `[]` for one (by design: it is how an empty
+label answers too). The page renders with status 200 and "No folders or emails
+at this level."
+
+So a misnamed `READ_LATER_LABEL` or `MEDIA_ARCHIVE_LABEL`, a label renamed in
+Gmail, or a broken link ([KI-16](#ki-16)) all look exactly like an empty
+folder. The bulk endpoints behave differently again: `_bulk_label_operation`
+reports every message as failed, while the single-message routes raise
+`NotFoundError` (404).
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Start the app with `READ_LATER_LABEL=Read Latr`.
+2. Open `/browse/read-later`.
+3. The page says "No folders or emails at this level." Expected: a 404 page
+   naming the label that does not exist.
+
+### Example Scenario
+
+You rename the Gmail label from `Read Later` to `Reading` and forget the Cloud
+Run variable. The app's Read Later page now says your list is empty. You
+assume the filters stopped working and spend time in Gmail looking for the
+problem.
+
+### Notes For A Fix
+
+In `hierarchy()`, resolve the label first and raise `NotFoundError` when
+`get_label_id()` returns `None`; let `page_handler` render it as 404 (the same
+mapping [KI-17](#ki-17) needs). Do the same in the fragment endpoint. Pair with
+[KI-08](#ki-08): with a frozen label list, a label created after start-up also
+resolves to nothing, so the 404 should come after one forced label refresh, or
+it will report "not found" for a label that exists.
+
+---
+
+<a id="ki-16"></a>
+
+## KI-16 — Label names containing URL delimiters produce broken links
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [templates/hierarchy.html](../templates/hierarchy.html) — `<a href="/hierarchy/{{ crumb.path }}">`, [templates/hierarchy.html](../templates/hierarchy.html) — `<a href="/hierarchy/{{ child.name }}"`
+**Source:** gpt-5.6-sol — repo review, workflow adoption
+
+### What Happens
+
+Label names are joined straight into `href`:
+
+```html
+        <a href="/hierarchy/{{ crumb.path }}">{{ crumb.name }}</a>
+```
+
+```html
+        <a href="/hierarchy/{{ child.name }}" class="folder-card">
+```
+
+Jinja's autoescaping handles HTML entities, not URL encoding. A label
+containing `#` truncates at the fragment, `?` starts a query string, and a
+stray `%` can form an invalid escape sequence. Gmail allows all three in label
+names. The infinite-scroll fetch does encode each segment, so only these two
+links are affected.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. In Gmail, create `Media Archive/C# Notes` and file a message under it.
+2. Open Media Archive in the app and click the `C# Notes` folder.
+3. The browser requests `/hierarchy/Media Archive/C`, and the page is empty.
+   Expected: the folder's messages.
+
+### Example Scenario
+
+A label named `Media Archive/Tech/C# and .NET` renders as
+`/hierarchy/Media Archive/Tech/C# and .NET`. The browser sends
+`/hierarchy/Media Archive/Tech/C`, the app looks up a label that does not
+exist, and the folder appears empty ([KI-26](#ki-26)). Nothing shows that the
+link was the problem.
+
+### Notes For A Fix
+
+Build both links with `url_for("hierarchy", label_path=...)`, which
+percent-encodes the path. Check the other direction too: the route is
+`<path:label_path>`, so Flask decodes it back, but `%` in a label name is worth
+a round-trip test. Add a fixture label containing `#`, `?`, `%` and a space to
+the route tests.
 
 ---
 
@@ -864,39 +1387,162 @@ costs more than the symptom.
 ## KI-20 — Auto-mark-as-read waits for every remote image
 
 **Severity:** Low
-**Where:** [templates/message.html:94-106](../templates/message.html#L94-L106)
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [templates/message.html](../templates/message.html) — `window.addEventListener('load', function() {`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
-### What happens
+### What Happens
 
 ```javascript
-// Load message status and auto-mark on full page load
-window.addEventListener('load', async function() {
-    await loadMessageStatus();
-
-    if (!messageStatus.is_read) {
-        autoMarkAsReadTimeout = setTimeout(async () => {
+window.addEventListener('load', function() {
+    initMessageStatus({
+        messageId: MESSAGE_ID,
+        onAutoMark: async () => {
+            await markAsRead(MESSAGE_ID);
+            await refreshMessageStatus();
+        }
+    });
+});
 ```
 
-`window.load` fires only after every subresource has finished, including remote
-newsletter images. Until then the status has not loaded and the three-second
-timer has not started, so the action buttons stay in their initial state. The
-navigation setup was already moved to `DOMContentLoaded` for exactly this
-reason; the status and auto-mark path was not.
+`window.load` fires only after every subresource has finished, including the
+email's remote images inside the iframe. Until then the status has not loaded,
+the three-second timer has not started, and both toggles stay disabled and
+read "Loading...". The navigation setup was already moved to
+`DOMContentLoaded` for this reason; the status and auto-mark path was not.
 
-### Example scenario
+### Steps To Reproduce
 
-A newsletter references a tracking pixel on a host that accepts the connection
-and never answers. `window.load` does not fire until the browser's own timeout.
-The message is never auto-marked read, and the read/unread button sits
-unresponsive — contradicting the documented "marked read after 3 seconds".
+`predicted, not run`
 
-### Notes for a fix
+1. Open a message whose body references an image on a host that accepts the
+   connection and never answers.
+2. Watch the read/unread toggle.
+3. It stays disabled until the browser gives up on the image. Expected: it
+   enables as soon as the status call returns.
+
+### Example Scenario
+
+A newsletter references a tracking pixel on a slow host. The toggles sit
+disabled for many seconds, and the message is marked read much later than the
+documented "after 3 seconds", or never if you leave first.
+
+### Notes For A Fix
 
 Move the handler to `DOMContentLoaded`, alongside `initializeNavigation`. The
 status call is a network round-trip of its own and does not need the images.
 Base the three seconds on when the message rendered rather than on subresource
-completion. Related: [ENH-04](ENHANCEMENTS.md#enh-04) would stop loading those
-images at all.
+completion. `tests/js/message-status.test.js` covers `initMessageStatus`
+itself; the change is in the template's wiring. Related:
+[ENH-04](ENHANCEMENTS.md#enh-04) would stop loading those images at all.
 
 ---
+
+<a id="ki-27"></a>
+
+## KI-27 — Edge cases in the folder view's list controls
+
+**Severity:** Low
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Code
+**Where:** [static/js/message-management.js](../static/js/message-management.js) — `function refreshSenderFilter(`, [static/js/message-management.js](../static/js/message-management.js) — `function applyBulkResultToDom(`, [templates/message.html](../templates/message.html) — `document.referrer.includes('/browse/read-later')`
+**Source:** in-session code review, 2026-12-02
+
+### What Happens
+
+A grouped entry: small defects in the client-side list controls, each read
+from the code.
+
+- **A click listener leaks per scroll chunk.** `refreshSenderFilter()` removes
+  the filter dropdown and calls `initializeSenderFilter()` again, which adds a
+  new `document` click listener each time. The old listeners keep references
+  to removed dropdowns. Harmless at one chunk, wasteful after twenty.
+- **The filtered count is overwritten after a bulk action.**
+  `applyBulkResultToDom()` calls `updateVisibleCount()`, which writes
+  "N of M Emails (Filtered)", and then `renderEmailsHeader()`, which replaces
+  it with the label-wide total. With a sender filter on, the heading stops
+  saying the list is filtered.
+- **Remove from Read Later advances only from one URL.** The message page
+  moves to the next message after Remove from Read Later only when the list
+  URL or referrer contains `/browse/read-later`. Opened from
+  `/hierarchy/Read Later` (the breadcrumb link) or a Read Later sub-label, it
+  stays on the message. The bulk version has a matching gap: it removes cards
+  only when the current label equals `READ_LATER_LABEL` exactly, so a sub-label
+  keeps showing cards that left Read Later.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Open Read Later through its breadcrumb (`/hierarchy/Read Later`), open a
+   message, and press Remove from Read Later. The page stays on the message.
+   Expected: it advances, as it does from `/browse/read-later`.
+2. In a folder, filter by one sender, select one card and press Mark as Read.
+   The heading changes from "N of M Emails (Filtered)" to the label total.
+
+### Example Scenario
+
+You work through Read Later by opening it from the breadcrumb, and each
+removal leaves you on the message you just removed, so you press Back after
+every one. The same session shows the wrong heading after the first bulk
+action.
+
+### Notes For A Fix
+
+Keep the members separate in the fix but test them together: each is a jsdom
+test in `tests/js/`. For the listener, register the outside-click handler once
+in `initialize()`. For the heading, call `updateVisibleCount()` after
+`renderEmailsHeader()`. For Read Later, decide membership from the label
+(`currentLabel` saved in the nav context, compared with `readLaterLabel` and
+its `/`-prefixed sub-labels) rather than from URL text.
+
+---
+
+<a id="ki-19"></a>
+
+## KI-19 — An in-flight read can repopulate the cache after a write invalidates it
+
+**Severity:** Low
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `class CacheStore:`, [gmail_manager.py](../gmail_manager.py) — `def get_message_summaries(`
+**Source:** gpt-5.6-sol — repo review, workflow adoption
+
+### What Happens
+
+Reads fetch and then store; writes invalidate. Nothing orders the two. Thread A
+fetches a message's metadata, thread B marks it read and removes its cache
+entry, then thread A stores the response it fetched before the change. The
+stale state stays cached for the full TTL.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. In a test, start `get_message_summaries()` and pause it after the batch
+   response arrives but before it stores the summary.
+2. Run `mark_as_read()` for the same message on another thread.
+3. Let the first call finish. The cache holds the pre-change summary.
+   Expected: no entry, or the new state.
+
+### Example Scenario
+
+You mark a message read from the folder view while another tab is loading the
+same folder. The other tab's in-flight fetch lands after the invalidation and
+re-caches the message as unread. The bold subject comes back on the next
+render and stays for up to `GMAIL_CACHE_TTL`, 900 seconds by default.
+
+Rated Low because one user with one instance rarely produces the interleaving,
+and the visible effect is a stale unread dot rather than a wrong action.
+
+### Notes For A Fix
+
+A per-key generation counter is the standard answer: record the generation when
+the read starts, bump it on every invalidation, and store the response only if
+the generation is unchanged. `CacheStore` would carry the counter alongside the
+value. Do this only if the stale-state reports become real, since the machinery
+costs more than the symptom.

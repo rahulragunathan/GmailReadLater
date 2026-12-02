@@ -17,13 +17,12 @@ env/
 !package-lock.json
 !static/manifest.json
 
-# Node / JS test harness (vitest). No trailing slash: node_modules is a
-# symlink to ~/Node-Envs/<project>, and a dir-only pattern would miss it.
+# Node / JS test harness (vitest). No trailing slash: node_modules may be a
+# symlink to a tree kept outside the repo, and a dir-only pattern would miss it.
 node_modules
 
-# Ignore local Claude Code configurations
-.claude/settings.local.json
-.claude/worktrees/
+# Local Claude Code state: per-machine permission rules can hold secrets
+.claude/
 
 # IDE
 .idea/

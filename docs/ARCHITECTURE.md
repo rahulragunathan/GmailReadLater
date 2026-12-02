@@ -78,9 +78,10 @@ with no TTL and nothing that clears it, so labels created or renamed in
 Gmail stay invisible until a restart — see
 [KI-08](KNOWN_ISSUES.md#ki-08). After any modification, per-message entries
 are invalidated and label counts cleared — once per bulk operation, not per
-message. When a single-message write fails, only that message's entries are
-dropped: the write may have landed, but the shared label counts certainly did
-not change.
+message. When a single-message write fails, that message's entries are always
+dropped, because the write may have landed. The shared label counts are kept
+only when Gmail definitively rejected the write (400, 401, 403 or 404); after
+a 5xx, a 429, a timeout or a dropped connection they are cleared too.
 
 ## Failure handling
 
