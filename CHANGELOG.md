@@ -7,6 +7,50 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `scripts/deploy.sh`, a re-runnable setup and deploy for Cloud Run. One run
+  enables the APIs in `scripts/required-apis.txt` and turns off the rest
+  (asking first, never with `--force`). It creates the runtime and build
+  service accounts, the hardened token bucket, the three secrets and the IAM
+  bindings, deploys the service, and creates the login alert from
+  `scripts/login-alert.json`. A rerun changes nothing that is already in
+  place, and `--dry-run` prints every change without making it. Settings
+  come from a git-ignored `deploy.env`, read as data; `deploy.env.example`
+  is the template.
+- `.gcloudignore`, which names every credential pattern, so a source deploy
+  cannot upload one.
+- Roadmap entries from the 2026-12-04 handoff:
+  [UNK-09](docs/OPEN_QUESTIONS.md#unk-09) (personal identifiers before the
+  repository goes public), [KI-28](docs/KNOWN_ISSUES.md#ki-28) (Dependabot
+  alerts in the JavaScript test tools) and
+  [ENH-10](docs/ENHANCEMENTS.md#enh-10) (repository settings).
+
+### Changed
+
+- The app moves to a new Google Cloud project created in Google Auth Platform
+  Personal mode. Only the account that created the project can sign in, and
+  there is no consent-screen publishing and no 7-day token expiry to manage.
+- The service runs as its own service account with no project-wide role, and
+  builds run as a second one, replacing the default Compute account.
+- The login alert matches only the app's own `login-event` lines in its
+  stdout log.
+- Locally, the app finds the OAuth client by Google's download name, a single
+  `client_secret_*.json` in the working folder, when `CREDENTIALS_FILE` is
+  unset. `start_app.sh` no longer checks for `credentials.json`.
+- The project drops the "App" suffix: "Gmail Read Later" in docs, docstrings
+  and the diagram, `gmail-read-later` in `package.json`, and the
+  `GmailReadLater` repository name in links. Closes
+  [ENH-07](docs/ENHANCEMENTS.md#enh-07).
+- `docs/GMAIL_SETUP.md` describes Personal-mode set-up, and the README gains
+  a "Deploy to Cloud Run" section. `docs/architecture.png` is re-rendered.
+
+### Removed
+
+- `docs/CLOUD_RUN_DEPLOYMENT.md`. `scripts/deploy.sh` does what it described,
+  the README carries the steps, and `docs/ARCHITECTURE.md` describes how the
+  pieces fit.
+
 ## [1.1.9] - 2026-12-02
 
 ### Added
@@ -484,17 +528,17 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.9...HEAD
-[1.1.9]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.8...v1.1.9
-[1.1.8]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.7...v1.1.8
-[1.1.7]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.6...v1.1.7
-[1.1.6]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.5...v1.1.6
-[1.1.5]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.4...v1.1.5
-[1.1.4]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.3...v1.1.4
-[1.1.3]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.2...v1.1.3
-[1.1.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.2...v1.1.0
-[1.0.2]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.1...v1.0.2
-[1.0.1]: https://github.com/rahulragunathan/GmailReadLaterApp/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/rahulragunathan/GmailReadLaterApp/releases/tag/v1.0.0
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...HEAD
+[1.1.9]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.8...v1.1.9
+[1.1.8]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.7...v1.1.8
+[1.1.7]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.6...v1.1.7
+[1.1.6]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.5...v1.1.6
+[1.1.5]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.4...v1.1.5
+[1.1.4]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.3...v1.1.4
+[1.1.3]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.2...v1.1.3
+[1.1.2]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.0.2...v1.1.0
+[1.0.2]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.0.1...v1.0.2
+[1.0.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/rahulragunathan/GmailReadLater/releases/tag/v1.0.0

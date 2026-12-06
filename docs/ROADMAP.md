@@ -25,9 +25,8 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-02 (fresh code review: KI-22 to KI-27, ENH-08 and
-ENH-09 filed; every known issue given a Likelihood; KI-07 re-rated High,
-ENH-07 re-rated Low)
+**Last Updated**: 2026-12-06 (personal-mode migration: UNK-09, KI-28 and
+ENH-10 filed from the 2026-12-04 handoff; ENH-07 closed)
 
 ## Status
 
@@ -39,7 +38,8 @@ or expose it (KI-22, KI-23), and two silently corrupt what a message shows
 session hardening items, all High under the security floor and all Rare.
 Third, the folder view's list controls, where KI-10, KI-11, KI-23 and UNK-01
 share one root cause: controls that act on the loaded page while the page
-claims to show the label. ENH-08 (CI) is cheap and makes every later fix safer.
+claims to show the label. ENH-08 (CI) is cheap and makes every later fix safer. Before the repository
+goes public, UNK-09 needs a decision and KI-22 a fix.
 
 ## Known Issues
 
@@ -60,6 +60,7 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-15](KNOWN_ISSUES.md#ki-15) | The auth gate can be enabled while session cookies stay non-Secure | Rare | High |
 | [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | Rare | High |
 | [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | Rare | High |
+| [KI-28](KNOWN_ISSUES.md#ki-28) | Dependabot reports 15 open alerts in the JavaScript test tools | Rare | High |
 | [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
 | [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |
@@ -83,8 +84,8 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
 | [ENH-08](ENHANCEMENTS.md#enh-08) | Run the test suites in CI on every pull request | High | ~2 hours |
+| [ENH-10](ENHANCEMENTS.md#enh-10) | Tighten the GitHub repository settings | High | ~1 hour |
 | [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
-| [ENH-07](ENHANCEMENTS.md#enh-07) | Drop the "App" suffix: rename everything to GmailReadLater | Low | ~half a day, +1 day with the GCP migration |
 | [ENH-09](ENHANCEMENTS.md#enh-09) | Show attachments and inline images | Low | ~2 days |
 
 ## Open Questions
@@ -95,6 +96,7 @@ questions come first within their kind and are marked on their Kind line in
 
 | ID | Question | Kind |
 | ---- | ---------- | ------ |
+| [UNK-09](OPEN_QUESTIONS.md#unk-09) | How should personal identifiers be removed before the repository goes public? | Decision |
 | [UNK-01](OPEN_QUESTIONS.md#unk-01) | Should the list controls act on the whole label, or on what is loaded? | Decision |
 | [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification |
 | [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification |

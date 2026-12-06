@@ -1,4 +1,4 @@
-# Gmail Read Later App
+# Gmail Read Later
 
 A single-user Python web application for reading and managing Gmail through a
 hierarchical label tree. Browse nested labels, keep a "Read Later" list, and
@@ -84,8 +84,8 @@ Media Archive
 ### 1. Get the code
 
 ```bash
-git clone git@github.com:rahulragunathan/GmailReadLaterApp.git
-cd GmailReadLaterApp
+git clone git@github.com:rahulragunathan/GmailReadLater.git
+cd GmailReadLater
 ```
 
 ### 2. Create and activate a Python environment
@@ -288,7 +288,7 @@ sign-in:
 ## Project structure
 
 ```text
-GmailReadLaterApp/
+GmailReadLater/
 ├── app.py                 # Flask routes, API endpoints, OAuth routes, auth gate
 ├── gmail_auth.py          # Web OAuth 2.0 flow, credential storage, token refresh
 ├── gmail_manager.py       # Gmail API access: batching, caching, retries, sanitizing

@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) in a Google Auth Platform Personal-mode project, through `scripts/deploy.sh` — see the README's "Deploy to Cloud Run" section.
+Gmail Read Later is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) in a Google Auth Platform Personal-mode project, through `scripts/deploy.sh` — see the README's "Deploy to Cloud Run" section.
 
 ## Tech Stack
 

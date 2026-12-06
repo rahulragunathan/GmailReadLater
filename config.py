@@ -2,7 +2,7 @@
 Application Configuration Module
 
 This module centralizes all configuration settings and environment variables
-for the Gmail Read Later application. It provides a single source of truth
+for Gmail Read Later. It provides a single source of truth
 for configuration values that are used across multiple modules.
 
 Environment Variables (local `.env`):

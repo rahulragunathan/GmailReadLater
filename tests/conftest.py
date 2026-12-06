@@ -1,5 +1,5 @@
 """
-Shared pytest fixtures for the Gmail Read Later App test suite.
+Shared pytest fixtures for Gmail Read Later test suite.
 
 The Gmail API is faked at the HTTP boundary using
 googleapiclient.http.HttpMockSequence, so tests exercise the real client

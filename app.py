@@ -1,5 +1,5 @@
 """
-Gmail Read Later App - Flask Web Application
+Gmail Read Later - Flask Web Application
 
 This module provides the main Flask application for browsing and managing Gmail
 emails. It serves as the entry point and handles all HTTP routing, request
@@ -824,7 +824,7 @@ if __name__ == "__main__":
     # runs under gunicorn, so this block never executes there.
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
 
-    logger.info(f"Starting Gmail Read Later App on http://{Config.HOST}:{Config.PORT}")
+    logger.info(f"Starting Gmail Read Later on http://{Config.HOST}:{Config.PORT}")
     logger.info(f"Debug mode: {Config.FLASK_DEBUG}")
     logger.info(f"Configuration: {Config.get_summary()}")
     app.run(host=Config.HOST, port=Config.PORT, debug=Config.FLASK_DEBUG, threaded=True)

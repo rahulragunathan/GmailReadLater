@@ -1,6 +1,6 @@
 # Architecture
 
-Gmail Read Later App is a single-user Flask web application for reading
+Gmail Read Later is a single-user Flask web application for reading
 newsletters that arrive in Gmail, organized by hierarchical labels. It
 talks to the Gmail API directly with aggressive batching and caching so
 browsing is fast, runs locally for development, and deploys to **Cloud

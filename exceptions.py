@@ -2,7 +2,7 @@
 Custom Exceptions and Error Messages Module
 
 This module defines application-specific exceptions and centralized error
-messages for the Gmail Read Later application. It provides a hierarchy of
+messages for Gmail Read Later. It provides a hierarchy of
 exception classes that map to HTTP status codes for consistent API responses.
 
 Exception Hierarchy:
