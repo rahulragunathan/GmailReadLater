@@ -66,6 +66,8 @@ Usage:
     registered in Google Cloud Console.
 """
 
+import errno
+import http.client
 import os
 import re
 import secrets
@@ -86,7 +88,9 @@ from flask import (
     url_for,
 )
 from flask_wtf.csrf import CSRFProtect
+import google.auth.exceptions
 from googleapiclient.errors import HttpError
+import httplib2
 from werkzeug.middleware.proxy_fix import ProxyFix
 from gmail_auth import GmailAuthenticator
 from gmail_manager import GmailManager, is_rate_limit_error
@@ -459,6 +463,25 @@ def init_gmail():
         )
 
 
+# What the Gmail transport raises when the network fails. httplib2 wraps a
+# DNS failure in ServerNotFoundError, and google-auth wraps a failed token
+# refresh in TransportError, so neither is an OSError.
+_NETWORK_ERRORS = (
+    ConnectionError,
+    TimeoutError,
+    ssl.SSLError,
+    socket.gaierror,
+    http.client.HTTPException,
+    httplib2.ServerNotFoundError,
+    google.auth.exceptions.TransportError,
+)
+# A bare OSError would also catch local file errors, which are not Gmail's
+# fault, so only these errno values count.
+_NETWORK_ERRNOS = frozenset(
+    {errno.ENETUNREACH, errno.ENETDOWN, errno.EHOSTUNREACH, errno.EHOSTDOWN}
+)
+
+
 def describe_gmail_failure(error: Exception) -> Optional[Tuple[str, int]]:
     """
     The owner-facing message and status for a failed Gmail call, or None
@@ -471,10 +494,8 @@ def describe_gmail_failure(error: Exception) -> Optional[Tuple[str, int]]:
         if error.resp.status >= 500:
             return ErrorMessages.GMAIL_UNAVAILABLE, 502
         return ErrorMessages.GMAIL_REFUSED.format(status=error.resp.status), 502
-    # Network failures only. A bare OSError would also catch local file errors,
-    # which are not Gmail's fault.
-    if isinstance(
-        error, (ConnectionError, TimeoutError, ssl.SSLError, socket.gaierror)
+    if isinstance(error, _NETWORK_ERRORS) or (
+        isinstance(error, OSError) and error.errno in _NETWORK_ERRNOS
     ):
         return ErrorMessages.GMAIL_UNREACHABLE, 502
     return None
@@ -682,8 +703,8 @@ def api_handler(func: Callable) -> Callable:
     @wraps(func)
     def wrapper(*args, **kwargs):
         try:
-            init_gmail()
             try:
+                init_gmail()
                 return func(*args, **kwargs)
             except Exception as e:
                 # Gmail refused or failed the call, and the manager no longer

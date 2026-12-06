@@ -124,10 +124,11 @@ class TestRateLimit403:
     def test_rate_limit_403_with_error_info_details_is_retried(
         self, manager_factory, no_retry_sleep
     ):
-        # Fails if only the `errors` list is read. When a body also carries a
-        # google.rpc `details` list, googleapiclient keeps that one instead,
-        # and its reason is RATE_LIMIT_EXCEEDED.
-        body = gmail_403("rateLimitExceeded")
+        # Fails if only the `errors` list is read, or RATE_LIMIT_EXCEEDED is
+        # not a rate-limit reason. The `errors` reason here is a generic one,
+        # so the google.rpc `details` list is the only place the rate limit
+        # shows.
+        body = gmail_403("forbidden")
         body["error"]["details"] = [
             {
                 "@type": "type.googleapis.com/google.rpc.ErrorInfo",
@@ -157,6 +158,24 @@ class TestRateLimit403:
                 "links": [{"url": "https://developers.google.com/gmail"}],
             }
         ]
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, body),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        messages = manager.get_label_messages("Media Archive")
+        assert [m["id"] for m in messages] == ["m1"]
+
+    def test_malformed_reason_does_not_hide_the_rate_limit(
+        self, manager_factory, no_retry_sleep
+    ):
+        # Fails if a non-string `reason` raises TypeError while the reasons
+        # are collected, which replaces the 403 with a crash and stops the
+        # valid rateLimitExceeded beside it from being retried.
+        body = gmail_403("rateLimitExceeded")
+        body["error"]["details"] = [{"reason": ["not", "a", "string"]}]
         manager = manager_factory(
             [
                 (200, LABELS_RESPONSE),

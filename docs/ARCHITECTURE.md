@@ -100,7 +100,8 @@ status lookup looked like "read, not saved".
 
 Failures now propagate. A transient error (5xx, 429, a rate-limit 403, network) is retried with
 exponential backoff; a persistent one reaches the route, where `api_handler`
-translates a `googleapiclient` `HttpError` into `GmailAPIError` so a single
+translates a `googleapiclient` `HttpError` or a network error, including
+one raised while Gmail is first initialized, into `GmailAPIError` so a single
 exception class decides the status, and `page_handler` renders an error page.
 Both take the message from `describe_gmail_failure()`: a rate limit (429),
 Gmail not responding, Gmail unreachable, or Gmail refused the request with its
@@ -154,7 +155,8 @@ Platform Personal mode, so only the project's creator can authorize the app.
   re-login.
 - **Login alert**: every successful sign-in logs one `login-event` line.
   A Cloud Monitoring log-based alert (`scripts/login-alert.json`) matches it
-  in the service's stdout log and emails the owner. It detects rather than
+  in the service's stdout log and emails the owner, at most once every five
+minutes. It detects rather than
   prevents, and pairs with "Sign Out All Devices", which bumps a persisted
   session epoch and invalidates every session at once.
 - **HTTPS**: Cloud Run terminates TLS. `SECURE_COOKIES=true` marks the

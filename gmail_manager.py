@@ -171,7 +171,11 @@ def _error_reasons(error: HttpError) -> set:
     for key in ("errors", "details"):
         if isinstance(err.get(key), list):
             entries.extend(err[key])
-    return {e.get("reason") for e in entries if isinstance(e, dict)}
+    return {
+        e["reason"]
+        for e in entries
+        if isinstance(e, dict) and isinstance(e.get("reason"), str)
+    }
 
 
 def is_rate_limit_error(error: HttpError) -> bool:

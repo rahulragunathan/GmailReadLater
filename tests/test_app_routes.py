@@ -1,7 +1,12 @@
 """Characterization tests for Flask routes using an injected fake manager."""
 
+import errno
 import html as html_lib
+import http.client
 import re
+
+import google.auth.exceptions
+import httplib2
 
 import pytest
 
@@ -261,8 +266,52 @@ def test_network_failure_page_says_gmail_unreachable(fake_manager, client):
     assert "Could not reach Gmail" in response.get_data(as_text=True)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        httplib2.ServerNotFoundError("Unable to find the server"),
+        http.client.IncompleteRead(b""),
+        google.auth.exceptions.TransportError("network down"),
+        OSError(errno.ENETUNREACH, "Network is unreachable"),
+    ],
+    ids=["dns", "dropped-response", "token-refresh", "no-route"],
+)
+def test_transport_failures_say_gmail_unreachable(fake_manager, client, error):
+    # Fails if an exception the Gmail transport really raises for a lost
+    # network (httplib2 wraps DNS failures; google-auth wraps refresh
+    # failures) falls through to the generic 500 page.
+    fake_manager.raises = error
+    response = client.get("/hierarchy/Media%20Archive")
+    assert response.status_code == 502
+    assert "Could not reach Gmail" in response.get_data(as_text=True)
+
+
+def test_network_failure_api_says_gmail_unreachable(fake_manager, client):
+    # Fails if api_handler stops translating a dropped connection, so the
+    # JSON error is the generic unexpected-error message with a 500.
+    fake_manager.raises = ConnectionResetError("reset by peer")
+    response = client.post("/api/mark-read/m1")
+    assert response.status_code == 502
+    assert response.get_json()["error"] == (
+        "Could not reach Gmail. Check your connection and try again."
+    )
+
+
+def test_api_failure_during_gmail_init_is_described(app_module, client, monkeypatch):
+    # Fails if init_gmail() sits outside api_handler's translation, so a
+    # cold start that cannot reach Gmail answers the generic 500.
+    def unreachable():
+        raise ConnectionResetError("reset by peer")
+
+    monkeypatch.setattr(app_module, "init_gmail", unreachable)
+    response = client.post("/api/mark-read/m1")
+    assert response.status_code == 502
+    assert "Could not reach Gmail" in response.get_json()["error"]
+
+
 def test_other_gmail_refusal_names_the_status_only(fake_manager, client):
-    # Fails if the page hides the status, or if Gmail's own error text leaks.
+    # Fails if the API error hides the status, or if Gmail's own error text
+    # leaks.
     fake_manager.raises = gmail_http_error(
         403, "secret-internal-detail", "insufficientPermissions"
     )
