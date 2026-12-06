@@ -28,7 +28,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   [UNK-09](docs/OPEN_QUESTIONS.md#unk-09) (personal identifiers before the
   repository goes public), [KI-28](docs/KNOWN_ISSUES.md#ki-28) (Dependabot
   alerts in the JavaScript test tools) and
-  [ENH-10](docs/ENHANCEMENTS.md#enh-10) (repository settings).
+  [ENH-10](docs/ENHANCEMENTS.md#enh-10) (repository settings). From the
+  phase review: [KI-29](docs/KNOWN_ISSUES.md#ki-29) (edge cases in the
+  deploy script's checks), [KI-30](docs/KNOWN_ISSUES.md#ki-30) (a refresh
+  that cannot reach Google asks for a new sign-in) and
+  [KI-31](docs/KNOWN_ISSUES.md#ki-31) (gaps in the OAuth-client replacement
+  steps).
 
 ### Changed
 
@@ -51,11 +56,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   shows "Rate limit quota exceeded. Wait a minute and try again." Other
   messages say that Gmail is not responding, that Gmail cannot be reached, or
   that Gmail refused the request, with its HTTP status. Gmail's own error text
-  is still never shown. A dropped connection, a DNS failure or a failed
-  token refresh now gets its own message instead of the generic 500, on
-  pages and API routes alike and also while the app first connects to Gmail.
-  This closes the transport half of
-  [KI-17](docs/KNOWN_ISSUES.md#ki-17).
+  is still never shown. A dropped connection, a DNS failure or a token
+  refresh that cannot reach Google now gets its own message instead of the
+  generic 500, on pages and API routes alike and while the app first
+  connects to Gmail. A refresh that fails inside the sign-in check is the
+  exception, filed as [KI-30](docs/KNOWN_ISSUES.md#ki-30). This closes the
+  transport half of [KI-17](docs/KNOWN_ISSUES.md#ki-17).
 
 ### Removed
 

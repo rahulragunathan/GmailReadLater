@@ -26,7 +26,8 @@ never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
 **Last Updated**: 2026-12-06 (personal-mode migration: UNK-09, KI-28 and
-ENH-10 filed from the 2026-12-04 handoff; ENH-07 closed)
+ENH-10 filed from the 2026-12-04 handoff; KI-29, KI-30 and KI-31 from the
+phase review; ENH-07 closed)
 
 ## Status
 
@@ -61,6 +62,9 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | Rare | High |
 | [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | Rare | High |
 | [KI-28](KNOWN_ISSUES.md#ki-28) | Dependabot reports 15 open alerts in the JavaScript test tools | Rare | High |
+| [KI-29](KNOWN_ISSUES.md#ki-29) | Edge cases in deploy.sh input handling and ignore rules | Rare | High |
+| [KI-30](KNOWN_ISSUES.md#ki-30) | A token refresh that cannot reach Google sends the owner to sign in again | Rare | High |
+| [KI-31](KNOWN_ISSUES.md#ki-31) | The OAuth-client replacement steps can leave the old token in use | Rare | High |
 | [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
 | [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |

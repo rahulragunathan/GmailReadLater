@@ -835,6 +835,165 @@ been red for weeks.
 
 ---
 
+<a id="ki-29"></a>
+
+## KI-29 — Edge cases in deploy.sh input handling and ignore rules
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [scripts/deploy.sh](../scripts/deploy.sh) — `done <<<"$list"`, [scripts/deploy.sh](../scripts/deploy.sh) — `require_format TOKEN_BUCKET`, [.gitignore](../.gitignore) — `deploy.env.*`
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, personal-mode migration phase
+
+### What Happens
+
+A grouped entry: small gaps in the deploy script's own checks, each found by
+review and read from the code. Rated High by the security floor, since two
+touch information disclosure.
+
+- **An empty API list stops the run.** `read_enabled_apis()` feeds the list
+  through a here-string. An empty list still gives one blank line, the
+  `[ -n "$api" ] && …` guard returns 1, and `set -e` ends the run with no
+  message. Real gcloud cannot list zero APIs (Service Usage itself must be on
+  for the call to work), so this is reachable only from a fake.
+- **Long dotted bucket names are refused.** The `TOKEN_BUCKET` check caps the
+  whole name at 63 characters. Google allows dotted names up to 222, with 63
+  per part.
+- **Two error paths still echo input.** An unknown key made of capitals is
+  printed by name, and a bad `EXTRA_KEEP_APIS` entry is printed whole, comment
+  included.
+- **Ignore rules cover root-level dot variants only.** `.gitignore` and
+  `.gcloudignore` miss `deploy.env~`, `.env~` and `token.json.bak`;
+  `.dockerignore` matches its patterns at the root only.
+- **A dry run cannot see resources behind a disabled API.** On a project where
+  Monitoring or Secret Manager was turned off after setup, a dry run plans
+  creates for resources that still exist, and can ask for `ALLOWED_USER_EMAIL`
+  a real run would not need.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Write `deploy.env~` beside `deploy.env`, then run
+   `git check-ignore --no-index deploy.env~`. It exits 1: the backup can be
+   committed.
+2. Set `TOKEN_BUCKET` to two 35-character parts joined by a dot. The run stops
+   with "TOKEN_BUCKET is not valid".
+
+### Example Scenario
+
+An editor leaves `deploy.env~` beside the real file. `git add .` stages it, and
+the owner's address reaches the repository.
+
+### Notes For A Fix
+
+Test each member in `tests/test_deploy_script.py`. Use `if [ -n "$api" ]` in
+the loop. Check the bucket per dot-separated part. Print line numbers or
+setting names, never values. Widen the patterns to `deploy.env*`, `.env*` and
+`token*.json*` with the example files excepted, and add `**/` forms to
+`.dockerignore`.
+
+---
+
+<a id="ki-30"></a>
+
+## KI-30 — A token refresh that cannot reach Google sends the owner to sign in again
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `self.logger.warning(f"Failed to refresh credentials: {e}")`
+**Source:** gpt-6.2-sol:high — phase review pass 2, personal-mode migration phase
+
+### What Happens
+
+`needs_authorization()` refreshes expired credentials and catches every
+exception:
+
+```python
+            except Exception as e:
+                self.logger.warning(f"Failed to refresh credentials: {e}")
+                return True
+```
+
+A network failure during that refresh therefore reads as "authorization
+needed". `init_gmail()` raises `AuthorizationRequired`, so a page redirects to
+Google's consent screen and an API route answers 401, instead of "Could not
+reach Gmail". Rated High by the security floor, since it is in the OAuth path.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Start with a stored token that has expired and has a refresh token.
+2. Make `Credentials.refresh()` raise `google.auth.exceptions.TransportError`.
+3. Open a folder page. It redirects to `/authorize`; it should show the
+   "Could not reach Gmail" page with 502.
+
+### Example Scenario
+
+The first request after a cold start comes while the network is flaky. The
+phone shows Google's consent screen, and the owner signs in again for a
+problem that would have cleared in seconds.
+
+### Notes For A Fix
+
+Catch only `google.auth.exceptions.RefreshError` there, which is what a
+revoked or expired grant raises, and let `TransportError` propagate to the
+handlers, which already describe it. Related: [KI-25](#ki-25).
+
+---
+
+<a id="ki-31"></a>
+
+## KI-31 — The OAuth-client replacement steps can leave the old token in use
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Docs
+**Where:** [README.md](../README.md) — `### Replace the OAuth client`
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, personal-mode migration phase
+
+### What Happens
+
+The README's steps delete `token.json` from the bucket, then re-run the deploy
+script. Three gaps:
+
+- An old instance that refreshes its token during the rollout writes it back,
+  so the new revision can start with the old client's token.
+- Step 4 says the re-run starts a fresh revision, but "Check the deployment"
+  says a re-run with no change may reuse the current one, and nothing in these
+  steps changes the service.
+- Step 3 names the default bucket, not a `TOKEN_BUCKET` override.
+
+Rated High by the security floor, since it is about the token store.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Follow the steps while an old instance is serving and its token is near
+   expiry.
+2. After the redeploy, open the app. It may load without the consent screen,
+   still on the old client's token.
+
+### Example Scenario
+
+The owner replaces a leaked client secret and believes the old grant is gone,
+but the app keeps running on a token the old client issued.
+
+### Notes For A Fix
+
+Force a new revision explicitly (an env-var change such as a rotation date),
+wait until it serves all traffic, then delete the token from the configured
+bucket and sign in. Revoking the old client's grant at Google makes the order
+not matter.
+
+---
+
 <a id="ki-10"></a>
 
 ## KI-10 — Offset pagination rescans the label and can skip or duplicate messages
