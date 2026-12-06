@@ -62,7 +62,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a 429. Gmail reports an exhausted per-user quota this way. The new project
   enforces a per-user limit of 6,000 query-cost units a minute, and fast
   folder browsing reached it: the 403 was treated as permanent and the page
-  showed an error.
+  showed an error. This closes the rate-limit half of
+  [KI-09](docs/KNOWN_ISSUES.md#ki-09).
 
 ## [1.1.9] - 2026-12-02
 

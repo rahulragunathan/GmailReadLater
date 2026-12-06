@@ -10,7 +10,7 @@ Exception Hierarchy:
     ├── ValidationError (400 Bad Request)
     ├── AuthenticationError (401 Unauthorized)
     ├── NotFoundError (404 Not Found)
-    └── GmailAPIError (502 Bad Gateway)
+    └── GmailAPIError (502 Bad Gateway; 429 for a Gmail rate limit)
 
 Usage:
     from exceptions import ValidationError, ErrorMessages

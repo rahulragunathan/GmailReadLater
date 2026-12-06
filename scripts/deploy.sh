@@ -60,6 +60,10 @@ load_deploy_env() {
     case "$value" in *'$'* | *'`'* | *';'* | *'('* | *')'*)
       die "deploy.env: $key holds shell syntax; write the plain value" ;;
     esac
+    # Taken verbatim, quotes or a CRLF line ending would reach --project=.
+    case "$value" in *'"'* | *"'"* | *$'\r'*)
+      die "deploy.env: $key holds quotes or a carriage return; write the plain value" ;;
+    esac
     if [ -z "${!key+set}" ]; then
       printf -v "$key" '%s' "$value"
     fi
@@ -286,8 +290,11 @@ ensure_service_account() {
 }
 
 ensure_bucket() {
-  local hardening
-  if g storage buckets list --format="value(name)" | grep -qxF "$TOKEN_BUCKET"; then
+  local hardening ours
+  # Read the list whole first: `| grep -q` stops early, the producer dies of
+  # SIGPIPE, and pipefail would report a bucket we own as missing.
+  ours="$(g storage buckets list --format="value(name)")"
+  if grep -qxF "$TOKEN_BUCKET" <<<"$ours"; then
     hardening="$(g storage buckets describe "gs://$TOKEN_BUCKET" \
       --format="value(uniform_bucket_level_access,public_access_prevention)")"
     case "$hardening" in

@@ -188,6 +188,23 @@ def test_deploy_env_supplies_values(deploy):
     assert "--project=from-file" in result.argvs()[0]
 
 
+@pytest.mark.parametrize(
+    "value", ['"from-file"', "'from-file'", "from-file\r"], ids=["dq", "sq", "crlf"]
+)
+def test_deploy_env_refuses_quotes_and_carriage_returns(deploy, value):
+    # Fails if a quoted or CRLF value is taken verbatim: the quote characters
+    # or the CR would reach --project= and every derived name.
+    result = deploy(
+        empty_state(),
+        args=["--yes"],
+        env={"GCP_PROJECT_ID": None},
+        deploy_env=f"GCP_PROJECT_ID={value}\n",
+    )
+    assert result.code != 0
+    assert "plain value" in result.output
+    assert result.calls == []
+
+
 def test_env_wins_over_deploy_env(deploy):
     # Fails if the file overwrites a value already in the environment.
     result = deploy(
@@ -403,6 +420,26 @@ def test_existing_bucket_must_be_ours_and_hardened(deploy, bucket, reason):
     assert result.code != 0
     assert reason in result.output.lower()
     assert result.calls_starting("storage", "buckets", "create") == []
+
+
+def test_bucket_found_in_a_long_list(deploy):
+    # Fails if the bucket check pipes `buckets list` into `grep -q`: grep
+    # stops at the first match, the producer dies of SIGPIPE, pipefail turns
+    # that into "not found", and the run dies saying the bucket is not ours.
+    state = empty_state()
+    hardened = {"location": "us-central1", "ubla": "True", "pap": "enforced"}
+    state["buckets"] = {
+        "test-proj-token": {"project": "test-proj", **hardened, "bindings": []}
+    }
+    for i in range(20000):
+        state["buckets"][f"filler-bucket-{i:05d}"] = {
+            "project": "test-proj",
+            **hardened,
+            "bindings": [],
+        }
+    result = deploy(state, args=["--yes"])
+    assert result.code == 0, result.output
+    assert "another project" not in result.output
 
 
 def test_creates_missing_secrets_via_stdin(deploy):

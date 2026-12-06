@@ -103,6 +103,7 @@ Internal Architecture:
 """
 
 import base64
+import json
 import os
 import re
 import threading
@@ -142,8 +143,8 @@ BATCH_CHUNK_SIZE = 10
 DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404})
 # Gmail reports an exhausted per-user quota as a 403 with one of these
 # reasons, not as a 429. Google's guidance is to back off and retry it. The
-# first two come in the `errors` list; RATE_LIMIT_EXCEEDED is the google.rpc
-# ErrorInfo reason, which googleapiclient keeps instead when `details` is sent.
+# first two come in the body's `errors` list; RATE_LIMIT_EXCEEDED is the
+# google.rpc ErrorInfo reason in its `details` list.
 # Gmail applies nothing on a rate-limited request, so retrying a write is safe,
 # and 403 stays in DEFINITIVE_REJECTION_STATUSES for cache eviction.
 RATE_LIMIT_REASONS = frozenset(
@@ -151,15 +152,34 @@ RATE_LIMIT_REASONS = frozenset(
 )
 
 
+def _error_reasons(error: HttpError) -> set:
+    """
+    Every `reason` in the error body's `errors` and `details` lists.
+
+    Read from the raw body, not `error.error_details`: googleapiclient keeps
+    only the first of those lists it finds, so a `details` list with no
+    reason in it (a Help link) would hide the `errors` reason.
+    """
+    try:
+        body = json.loads(error.content)
+    except (TypeError, ValueError):
+        return set()
+    err = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(err, dict):
+        return set()
+    entries = []
+    for key in ("errors", "details"):
+        if isinstance(err.get(key), list):
+            entries.extend(err[key])
+    return {e.get("reason") for e in entries if isinstance(e, dict)}
+
+
 def is_rate_limit_error(error: HttpError) -> bool:
     """True for a 429, or a 403 whose reason is a rate limit."""
     status = error.resp.status
     if status == 429:
         return True
-    details = error.error_details if isinstance(error.error_details, list) else []
-    return status == 403 and any(
-        isinstance(d, dict) and d.get("reason") in RATE_LIMIT_REASONS for d in details
-    )
+    return status == 403 and bool(_error_reasons(error) & RATE_LIMIT_REASONS)
 
 
 def is_transient_http_error(error: HttpError) -> bool:

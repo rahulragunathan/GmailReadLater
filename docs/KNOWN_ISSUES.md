@@ -1043,7 +1043,7 @@ does not resolve renders as an empty folder.
 
 <a id="ki-17"></a>
 
-## KI-17 — Not-found and bad-request conditions are reported as 500
+## KI-17 — Not-found and bad-request conditions get the wrong status
 
 **Severity:** Medium
 **Likelihood:** Likely
@@ -1054,19 +1054,13 @@ does not resolve renders as an empty folder.
 
 ### What Happens
 
-Both handlers end in a catch-all that flattens everything to a server error.
+Neither handler maps a not-found or a client error to its own status.
 
-`page_handler` turns a Gmail 404 into a 500 page:
-
-```python
-        except Exception as e:
-            logger.error(f"Error in {func.__name__}: {e}")
-            return render_template("error.html", error="Something went wrong."), 500
-```
-
-A hex-shaped message id that was deleted elsewhere passes the route guard,
-`messages.get` raises 404, and the reader sees "Something went wrong" instead
-of "that message is gone". `exceptions.py` defines `NotFoundError` mapped to
+`page_handler` sends a Gmail 404 through `describe_gmail_failure()`, which
+treats it like any other refusal. A hex-shaped message id that was deleted
+elsewhere passes the route guard, `messages.get` raises 404, and the reader
+sees "Gmail refused the request (HTTP 404)." with status 502 instead of "that
+message is gone" with 404. `exceptions.py` defines `NotFoundError` mapped to
 404; nothing raises it here.
 
 `api_handler` does the same to client errors. `request.get_json()` raises
@@ -1086,21 +1080,14 @@ which answers 500. A JSON list or integer body reaches `data.get(...)` and
 raises `AttributeError` the same way, and an unhashable element in
 `message_ids` fails later inside `dict.fromkeys`.
 
-**Transport failures below `HttpError` land here too.** `api_handler`
-translates a `googleapiclient` `HttpError` into `GmailAPIError` (502), but an
-exhausted `socket.timeout`, `ssl.SSLError`, `ConnectionError` or other
-`OSError` escapes `@retry_with_backoff` and falls through to the generic 500.
-So a Gmail outage reports 502 when it answers with a status line and 500 when
-the connection dies: two codes for one failure mode.
-
 ### Steps To Reproduce
 
 `predicted, not run`
 
 1. Open `/message/<id>` with a well-formed hex id that Gmail does not have,
    for example a message deleted forever from Trash.
-2. The page says "Something went wrong" with status 500. Expected: a 404
-   page saying the message is gone.
+2. The page says "Gmail refused the request (HTTP 404)." with status 502.
+   Expected: a 404 page saying the message is gone.
 
 (A message that is only in Trash still loads: trash is a label, so
 `messages.get` succeeds.)
@@ -1108,7 +1095,7 @@ the connection dies: two codes for one failure mode.
 ### Example Scenario
 
 You open a bookmarked message whose Trash copy Gmail has since purged. The
-page says "Something went wrong", suggesting the app is broken rather than the
+page says Gmail refused the request, which reads as a fault rather than the
 message being gone. Meanwhile the monitoring signal is wrong in both directions:
 client mistakes inflate the 500 rate, and a real 500 is harder to spot.
 
@@ -1121,31 +1108,25 @@ For the API side, parse the body with `request.get_json(silent=True)` and raise
 `ValidationError` when it is `None` or not a dict, and validate each id as a
 hex string in `validate_message_ids` before anything downstream can choke on
 it. `api_handler` should let `HTTPException` through rather than swallowing it.
-
-Widening the `HttpError` clause to `except (HttpError, OSError)` catches the
-transport failures (`SSLError`, `TimeoutError` and `ConnectionError` are all
-`OSError` subclasses), but it would also relabel local I/O errors as "Gmail API
-error occurred". Decide the message and the boundary together with the 404
-mapping above. Credential failure is a separate case: see [KI-25](#ki-25).
+`describe_gmail_failure()` in `app.py` is the place to add the 404 case.
+Credential failure is a separate case: see [KI-25](#ki-25).
 
 ---
 
 <a id="ki-09"></a>
 
-## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried
+## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing
 
 **Severity:** Medium
 **Likelihood:** Rare
 **Path:** Happy Path
 **Area:** Code
-**Where:** [gmail_manager.py](../gmail_manager.py) — `def retry_with_backoff(`, [gmail_manager.py](../gmail_manager.py) — `def _is_retryable_item(`, [config.py](../config.py) — `GMAIL_MAX_RETRIES = int(`
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def retry_with_backoff(`, [config.py](../config.py) — `GMAIL_MAX_RETRIES = int(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
 ### What Happens
 
-Two separate defects in the same retry machinery.
-
-**The configured retry count is inert.** Every decorated method carries a bare
+The configured retry count is inert. Every decorated method carries a bare
 `@retry_with_backoff()`, which binds `max_retries=DEFAULT_MAX_RETRIES`, the
 literal `3`, at import time:
 
@@ -1166,14 +1147,7 @@ retry count for failed API calls. `GmailManager.request_timeout` is the same
 kind of dead setting: it is stored and logged, and the real timeout is set in
 `gmail_auth.py`.
 
-**Gmail's retryable 403s are treated as permanent.** Only 429 and 5xx are
-retried. Gmail also returns HTTP 403 with reasons `rateLimitExceeded` and
-`userRateLimitExceeded`, which
-[Google's error guidance](https://developers.google.com/workspace/gmail/api/guides/handle-errors)
-says to handle with exponential backoff. Here they fall straight through to
-placeholders, zero counts, or a failed change.
-
-Rated Rare: the defects are always present, but they only cost anything when
+Rated Rare: the defect is always present, but it only costs anything when
 Gmail is already failing.
 
 ### Steps To Reproduce
@@ -1188,18 +1162,16 @@ Gmail is already failing.
 
 You set `GMAIL_MAX_RETRIES=5` after seeing transient failures, restart, and
 nothing changes: every path except batch re-batching still gives up after
-three retries. Separately, a burst of bulk actions trips Gmail's per-user rate
-limit, which answers 403 `userRateLimitExceeded`; the app treats it as a
-permanent error and the operation fails outright instead of backing off.
+three retries. A burst that trips Gmail's per-user rate limit is retried, but
+only three times over about 7 seconds, which a per-minute quota can outlast.
 
 ### Notes For A Fix
 
 Make retrying instance-aware rather than decoration-time: a helper method that
 reads `self.max_retries`, or a decorator that resolves the count from `self`
-at call time. Then extend the retryable set to parse the `HttpError` reason
-and include the two documented rate-limit reasons, in both
-`retry_with_backoff` and `_is_retryable_item`. Honour `Retry-After` when Gmail
-sends it, and add jitter so concurrent threads do not retry in lockstep.
+at call time. `is_transient_http_error()` already decides what is retried.
+Honour `Retry-After` when Gmail sends it, and add jitter so concurrent threads
+do not retry in lockstep.
 
 `max_retries` is stored on the class, so constructing a second `GmailManager`
 changes the batch retry count seen by existing ones. Fix that in the same

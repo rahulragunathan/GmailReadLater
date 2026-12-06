@@ -105,10 +105,8 @@ exception class decides the status, and `page_handler` renders an error page.
 Both take the message from `describe_gmail_failure()`: a rate limit (429),
 Gmail not responding, Gmail unreachable, or Gmail refused the request with its
 HTTP status (502). Anything else gets a generic message.
-Gmail's own error text is logged and never returned to the client. Transport
-errors that are not `HttpError` — an exhausted timeout, SSL or connection
-failure — still fall through to the generic 500 handler; folding those into
-the same 502 belongs with the rest of the status mapping in
+Gmail's own error text is logged and never returned to the client. A Gmail
+404 still gets the refusal message and 502 rather than its own 404: see
 [KI-17](KNOWN_ISSUES.md#ki-17).
 
 An empty list is still a legitimate answer, and that has not changed: a label

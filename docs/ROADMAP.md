@@ -64,8 +64,8 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
 | [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |
-| [KI-17](KNOWN_ISSUES.md#ki-17) | Not-found and bad-request conditions are reported as 500 | Likely | Medium |
-| [KI-09](KNOWN_ISSUES.md#ki-09) | `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried | Rare | Medium |
+| [KI-17](KNOWN_ISSUES.md#ki-17) | Not-found and bad-request conditions get the wrong status | Likely | Medium |
+| [KI-09](KNOWN_ISSUES.md#ki-09) | `GMAIL_MAX_RETRIES` controls almost nothing | Rare | Medium |
 | [KI-24](KNOWN_ISSUES.md#ki-24) | Nested retries multiply attempts, and no request has a deadline | Rare | Medium |
 | [KI-25](KNOWN_ISSUES.md#ki-25) | A revoked refresh token leaves the app failing with 500 until restart | Rare | Medium |
 | [KI-26](KNOWN_ISSUES.md#ki-26) | A label that does not resolve renders as an empty folder | Rare | Medium |
