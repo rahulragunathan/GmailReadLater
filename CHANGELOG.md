@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-06 — Personal-mode migration
+
 ### Added
 
 - `scripts/deploy.sh`, a re-runnable setup and deploy for Cloud Run. One run
@@ -48,7 +50,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   shows "Rate limit quota exceeded. Wait a minute and try again." Other
   messages say that Gmail is not responding, that Gmail cannot be reached, or
   that Gmail refused the request, with its HTTP status. Gmail's own error text
-  is still never shown.
+  is still never shown. A dropped connection now gets its own message instead
+  of the generic 500, which closes the transport half of
+  [KI-17](docs/KNOWN_ISSUES.md#ki-17).
 
 ### Removed
 
@@ -542,7 +546,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...v1.2.0
 [1.1.9]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.6...v1.1.7

@@ -424,7 +424,7 @@ class TestBulkModifyFailureInvalidation:
 
 
 class TestPerItemRetry:
-    """Retryable per-item failures (429/5xx) inside a batch are re-batched
+    """Retryable per-item failures (5xx, rate limits) inside a batch are re-batched
     with backoff; non-retryable ones are not. Confirmed in production:
     Gmail's per-user concurrency cap 429s items in wide batches."""
 

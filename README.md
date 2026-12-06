@@ -410,6 +410,11 @@ its own `/oauth2callback` entry in the OAuth client.
 many failed. A single bad message id no longer fails the whole batch; check
 Gmail quota if failures persist.
 
+**"Rate limit quota exceeded. Wait a minute and try again."** — Gmail limits
+each user to 6,000 query-cost units a minute, and a folder page that is not
+cached costs about 500. The app backs off and retries a few times, over about
+7 seconds, before it shows this message. Wait a minute and reload.
+
 ## Security
 
 - OAuth 2.0 with the `gmail.modify` scope: read and modify only. The app

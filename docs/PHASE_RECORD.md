@@ -16,12 +16,25 @@ and reset to "No phase in flight." by the phase's last commit.
 | DEFAULT_BRANCH | main |
 | PHASE_BRANCH | `feature/personal-mode-migration` |
 | MERGE_METHOD | squash |
-| PR | |
-| Release | |
+| PR | 6 |
+| Release | 1.2.0 |
 
-## What the phase does
+## What the phase did
 
-Moves the app to a new Google Cloud project set up in Google Auth Platform
+Moved the app to a new Google Cloud project set up in Google Auth Platform
 Personal mode, with a re-runnable `scripts/deploy.sh` that also keeps only
-the needed Google APIs enabled. Renames the repository to `GmailReadLater`
-(ENH-07) and brings the docs and the architecture diagram up to date.
+the needed Google APIs enabled. Dropped the "App" suffix (ENH-07; the
+repository and folder renames follow the merge) and brought the docs and the
+architecture diagram up to date.
+
+Deviations from the plan, all from the cutover:
+
+- The new project enforces Gmail's per-user quota of 6,000 units a minute,
+  which the old one did not. A rate-limit 403 is now retried, and error
+  pages say what failed (owner request).
+- `.git` joined `.gcloudignore`, the dry run learned that an API it would
+  enable is not ready yet, and two APIs Cloud Build turns on joined the
+  allowlist.
+
+Deployed from the branch as revisions 00001 to 00004; the final deploy from
+`main` follows the merge.

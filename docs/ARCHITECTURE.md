@@ -60,8 +60,8 @@ cached and repeats on every page load and every scroll fetch — see
   per item — a failed item (or even a failed batch call) yields a
   placeholder summary / zero counts / per-message failure flag, never a
   failed page.
-- Whole-batch transport failures (429/5xx/network) retry with exponential
-  backoff via `@retry_with_backoff()`.
+- Whole-batch transport failures (5xx, rate limits, network) retry with
+  exponential backoff via `@retry_with_backoff()`.
 - One rule, `is_transient_http_error()`, decides what both paths retry: 5xx,
   429, and a 403 whose reason is in `RATE_LIMIT_REASONS`
   (`rateLimitExceeded`, `userRateLimitExceeded`, or the google.rpc
