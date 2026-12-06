@@ -537,8 +537,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 - Inline CSS sanitization through `bleach[css]`, so safe newsletter styling
   survives.
 - PWA support: manifest, maskable icons, install as a standalone app.
-- Custom domain `readlater.rahulragunathan.com` through a Cloud Run direct
-  domain mapping with auto-managed TLS.
+- A custom domain through a Cloud Run direct domain mapping with
+  auto-managed TLS.
 - Test suites: pytest with the Gmail API faked at the HTTP boundary
   (`HttpMockSequence` + static discovery), and vitest + jsdom for the
   client-side JavaScript.

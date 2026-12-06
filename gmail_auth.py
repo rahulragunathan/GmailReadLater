@@ -188,7 +188,7 @@ class GmailAuthenticator:
 
         Args:
             redirect_uri: The callback URL (e.g., "http://localhost:5000/oauth2callback"
-                         or "http://100.94.123.45:5000/oauth2callback")
+                         or "http://192.0.2.10:5000/oauth2callback")
 
         Returns:
             Tuple of (authorization_url, state) where state should be stored in session
