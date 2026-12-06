@@ -15,6 +15,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   missing or blank. Before, it served the mailbox to anyone with the URL.
   `AUTH_GATE_DISABLED=true` runs it ungated on purpose. An empty `HOST` now
   means loopback. Closes [KI-22](docs/KNOWN_ISSUES.md#ki-22).
+- The JavaScript test tools move to vitest 5.1.2 and jsdom 30.1.3, which
+  clears all 17 Dependabot alerts in their dependencies (`vite`, `undici`,
+  `@vitest/mocker`, `source-map-js`). None of them shipped in the container.
+  Closes [KI-28](docs/KNOWN_ISSUES.md#ki-28).
 
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 

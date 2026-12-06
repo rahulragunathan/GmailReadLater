@@ -60,7 +60,6 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-15](KNOWN_ISSUES.md#ki-15) | The auth gate can be enabled while session cookies stay non-Secure | Rare | High |
 | [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | Rare | High |
 | [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | Rare | High |
-| [KI-28](KNOWN_ISSUES.md#ki-28) | Dependabot reports 15 open alerts in the JavaScript test tools | Rare | High |
 | [KI-29](KNOWN_ISSUES.md#ki-29) | Edge cases in deploy.sh input handling and ignore rules | Rare | High |
 | [KI-30](KNOWN_ISSUES.md#ki-30) | A token refresh that cannot reach Google sends the owner to sign in again | Rare | High |
 | [KI-31](KNOWN_ISSUES.md#ki-31) | The OAuth-client replacement steps can leave the old token in use | Rare | High |

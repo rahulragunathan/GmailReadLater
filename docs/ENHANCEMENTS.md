@@ -192,16 +192,13 @@ works, but CI starts from a clean checkout.
 ## ENH-10 — Tighten the GitHub repository settings
 
 **Priority:** High · **Effort:** ~1 hour
-**Where:** [.github/dependabot.yml](../.github/dependabot.yml) — `package-ecosystem: npm`, [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
+**Where:** [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
 **Source:** handoff from a cloud session, 2026-12-04
 
 ### What It Is
 
 Repository settings the owner applies by hand in GitHub:
 
-- Turn on **Dependabot security updates**. The security groups in
-  `.github/dependabot.yml` take effect only with it on, and no security pull
-  request has ever appeared ([KI-28](KNOWN_ISSUES.md#ki-28)).
 - Allow **squash merges only**. Linear history already rejects merge commits.
   Optionally turn on automatic head-branch deletion, and then update the
   sentence in `AGENTS.md` that says the repository does not auto-delete
@@ -216,18 +213,16 @@ Repository settings the owner applies by hand in GitHub:
 
 ### Why It Matters
 
-Dependabot already opens weekly version updates, but security fixes wait for
-the next weekly group or for someone to notice an alert. The merge-method
-setting and branch deletion remove two manual steps from every release.
-High only by the security floor, since two of the items are security
-settings.
+The merge-method setting and branch deletion remove two manual steps from
+every release. The scanning settings catch a vulnerable pattern or a leaked
+secret before it lands. High only by the security floor.
 
 ### Notes For The Work
 
 - No code changes, except the `AGENTS.md` sentence if branch deletion is
   turned on.
-- Read each setting back after changing it; a cloud session could not read
-  the Dependabot security-updates setting.
+- Read each setting back after changing it. Dependabot security updates
+  were already on when read back on 2026-12-06.
 
 ---
 
