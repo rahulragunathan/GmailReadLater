@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) — see docs/CLOUD_RUN_DEPLOYMENT.md.
+Gmail Read Later is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) in a Google Auth Platform Personal-mode project, through `scripts/deploy.sh` — see the README's "Deploy to Cloud Run" section.
 
 ## Tech Stack
 
@@ -21,7 +21,7 @@ source .venv/bin/activate
 # Run the app
 python app.py
 
-# Or the start script, which checks credentials.json and .env, then runs
+# Or the start script, which checks .env, then runs
 # `python app.py`. It does nothing with .venv — it expects an active one.
 ./start_app.sh
 
@@ -38,6 +38,10 @@ pip install -r requirements-dev.txt
 ├── gmail_auth.py       # OAuth 2.0 authentication flow
 ├── token_store.py      # Token persistence: local file (dev) or GCS (Cloud Run)
 ├── Dockerfile          # Cloud Run container (gunicorn)
+├── scripts/            # deploy.sh (re-runnable Cloud Run setup),
+│                       # required-apis.txt, login-alert.json
+├── deploy.env.example  # Settings template for scripts/deploy.sh
+├── .gcloudignore       # What a source deploy uploads
 ├── config.py           # Environment-based configuration
 ├── exceptions.py       # Custom exception hierarchy
 ├── logger.py           # Logging module
@@ -47,6 +51,7 @@ pip install -r requirements-dev.txt
 │   └── js/         # message-management.js, message-frame.js,
 │                   # message-status.js
 ├── tests/              # pytest suite (Gmail API faked at HTTP boundary)
+│   ├── fake_gcloud/    # strict fake gcloud for the deploy.sh tests
 │   └── js/             # vitest suite (jsdom)
 ├── CHANGELOG.md        # Release history — the past
 └── docs/
@@ -55,8 +60,8 @@ pip install -r requirements-dev.txt
     ├── KNOWN_ISSUES.md      # KI-nn entries, most severe first
     ├── ENHANCEMENTS.md      # ENH-nn entries, highest priority first
     ├── OPEN_QUESTIONS.md    # UNK-nn entries, decisions first
+    ├── PHASE_RECORD.md      # The phase in flight, if any
     ├── GMAIL_SETUP.md       # Google Cloud project, OAuth client, labels
-    ├── CLOUD_RUN_DEPLOYMENT.md
     ├── MOCKUPS.md           # Screen-by-screen UI reference
     └── architecture.*       # Diagram source, render, generator
 ```
@@ -69,6 +74,7 @@ pip install -r requirements-dev.txt
 | `gmail_manager.py` | Gmail API wrapper: fetching, parsing, labels, caching |
 | `gmail_auth.py` | Web-based OAuth flow with dynamic redirect URIs, credential storage, token refresh |
 | `config.py` | Loads and validates environment variables |
+| `scripts/deploy.sh` | Builds or redeploys the Cloud Run service; reads `deploy.env` as data |
 | `message-management.js` | Selection mode, bulk ops, sorting, UI interactions |
 | `message-status.js` | Message page: read/Read-Later state, the two toggles, auto-mark-as-read |
 
@@ -88,7 +94,7 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
-Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate), `CREDENTIALS_FILE` (Secret Manager mount path), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
+Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate), `CREDENTIALS_FILE` (Secret Manager mount path; unset, the app uses the single `client_secret_*.json` in the working folder), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
 
 ## Code Patterns
 
@@ -135,17 +141,17 @@ All API endpoints return:
 - **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
 - **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, `/logout`, and static files; the OAuth callback verifies which account was authorized *before* saving the token, validates OAuth `state` against the session (login-CSRF), and rotates the session on login
 - **Session lifecycle**: cookies are HttpOnly + SameSite=Lax (+ Secure when deployed) with a 7-day `PERMANENT_SESSION_LIFETIME`; on successful sign-in `session.clear()` rotates the session (drops any pre-login/attacker-seeded keys → fresh signed cookie, defeats fixation); `POST /logout` clears the session
-- **Login-notification log**: successful sign-in emits a structured `login-event` line (authenticated_user, ip via ProxyFix'd `remote_addr`, user_agent) — a Cloud Monitoring log-based alert matches the `login-event` marker and emails the owner on every login
+- **Login-notification log**: successful sign-in emits a structured `login-event` line (authenticated_user, ip via ProxyFix'd `remote_addr`, user_agent) — a Cloud Monitoring log-based alert matches the `login-event` marker and emails the owner, at most once every five minutes
 - **Response headers**: `add_header` sets CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy` on every response. CSP `script-src` uses a per-request nonce (`csp_nonce()` on `flask.g`, exposed to templates via context processor; no `'unsafe-inline'` for scripts), so only our own nonced inline `<script>` blocks run — no page uses inline `on*=` handlers. `style-src` keeps `'unsafe-inline'` because sanitized email bodies carry inline styles.
-- **Generic errors**: `@api_handler` / `@page_handler` log internal exception detail but return generic messages to the client
+- **Error messages**: `@api_handler` / `@page_handler` log internal exception detail and show the client a message from a fixed set. `describe_gmail_failure()` in `app.py` picks it: rate limit (429), Gmail not responding (5xx), Gmail unreachable (network), or Gmail refused the request with its HTTP status. Anything else gets a generic message. Gmail's own error text is never shown
 - **Thread-safe Gmail transport**: every `HttpRequest` gets a fresh `AuthorizedHttp` via `requestBuilder` (httplib2 is not thread-safe under gunicorn threads); token refreshes are lock-serialized and written back to the token store via `_wrap_credentials_refresh`
 
 ### Decorators Used
 
 - `@app.route()` - Flask routing
 - `@api_handler` - Standardized API error handling and Gmail initialization (JSON routes)
-- `@page_handler` - Gmail init + error handling for HTML page routes (redirects to `/authorize` when auth is needed, generic error page otherwise)
-- `@retry_with_backoff()` - Exponential backoff for transient failures (5xx, 429, network errors)
+- `@page_handler` - Gmail init + error handling for HTML page routes (redirects to `/authorize` when auth is needed, error page from `describe_gmail_failure()` otherwise)
+- `@retry_with_backoff()` - Exponential backoff for transient failures (5xx, 429, network errors, and the 403 Gmail returns when a per-user quota runs out; `is_transient_http_error()` decides)
 
 ### Caching
 
@@ -176,7 +182,7 @@ refetch instead of serving a stale count.
 
 Multi-item reads go through the Gmail batch HTTP endpoint instead of one request per item:
 
-- `_execute_batch(keyed_requests)` executes up to `BATCH_CHUNK_SIZE` (10 — Gmail runs batch items concurrently and caps per-user concurrency) requests per HTTP round-trip, returning per-item `(response, exception)` pairs; a failed item never fails the batch. `_batched_fetch()` re-batches per-item 429/5xx failures with backoff before degrading.
+- `_execute_batch(keyed_requests)` executes up to `BATCH_CHUNK_SIZE` (10 — Gmail runs batch items concurrently and caps per-user concurrency) requests per HTTP round-trip, returning per-item `(response, exception)` pairs; a failed item never fails the batch. `_batched_fetch()` re-batches per-item transient failures (the same rule) with backoff before degrading.
 - `get_message_summaries()` and `_get_label_details_many()` batch their cache misses this way.
 - Bulk label changes use the native `users().messages().batchModify()` API (single call, up to 1000 ids). Bulk trash sends individual `trash()` calls through the batch endpoint (Gmail has no bulk trash; `batchDelete` is permanent deletion and must never be used).
 
@@ -189,9 +195,10 @@ Custom exceptions in `exceptions.py` map to HTTP status codes:
 - `ValidationError` → 400
 - `AuthenticationError` → 401
 - `NotFoundError` → 404 — raised when a label name cannot be resolved
-- `GmailAPIError` → 502 — `api_handler` translates a `googleapiclient`
-  `HttpError` escaping the manager into this, so one class decides the status
-  code. Gmail's own error text is logged, never returned.
+- `GmailAPIError` → 502, or 429 for a rate limit — `api_handler` translates a
+  `googleapiclient` `HttpError` or a network error escaping the manager into
+  this, with the message and status `describe_gmail_failure()` picks. Gmail's
+  own error text is logged, never returned.
 
 **Single-message writes and the reads behind the message page raise; they do
 not report failure in a return value.** That covers `_modify_message()` and
@@ -229,7 +236,8 @@ When making changes to the codebase:
 
 ## Important Notes
 
-- **credentials.json** and **token.json** are git-ignored and user-specific
+- The OAuth client file (**client_secret_*.json**, Google's download name) and
+  **token.json** are git-ignored and user-specific
 - Email HTML is sanitized with bleach to prevent XSS
 - Labels use `/` delimiter for hierarchy (e.g., `Parent/Child/Grandchild`)
 - The app uses `gmail.modify` OAuth scope (read + modify, no permanent delete)
@@ -288,9 +296,8 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
   squash. The `v<version>` tag goes on the squash commit after the merge. The
   repo does not auto-delete branches.
 - **Deploy is the last release step.** After the tag and branch cleanup,
-  redeploy to Cloud Run from a clean `main` — the command and its caveats are
-  in
-  [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md#redeploying-after-code-changes).
+  re-run `scripts/deploy.sh` from a clean `main` — see
+  [Redeploy](README.md#redeploy).
   Then load the site and read the footer: it must show the version just
   tagged. Until that deploy runs, the release exists in git alone and the
   running app is the previous version.
@@ -318,16 +325,15 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 
 ## External Constraints
 
+- **Only the account that created the Google Cloud project can sign in.**
+  The project uses Google Auth Platform Personal mode, which allows no other
+  account, and an existing project cannot be converted to it. Moving the app
+  to another account means a new project.
 - **The Google account must stay out of the Advanced Protection Program.**
-  APP blocks unverified third-party OAuth clients from Gmail scopes, this one
-  included, in every environment. Cloud Run hosting does not change that, and
-  toggling APP around a refresh does not work: enrolment blocks access
-  immediately. Manual hardening steps are in
-  [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md).
-- **The OAuth consent screen must be published "In production."** Left in
-  "Testing", Google expires refresh tokens after 7 days and the app demands a
-  weekly re-login. The app stays unverified either way, which is fine for
-  personal use.
+  APP blocks unverified third-party apps from Gmail data. Google does not say
+  whether a Personal-mode app is exempt, so treat it as blocked. Toggling APP
+  around a refresh does not work: enrolment blocks access immediately. Manual
+  hardening steps are in [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md).
 
 ## Decisions Taken and Not Taken
 

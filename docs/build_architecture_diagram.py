@@ -1,4 +1,4 @@
-"""Generator for docs/architecture.drawio (Gmail Read Later App).
+"""Generator for docs/architecture.drawio (Gmail Read Later).
 
 Built with the drawio skill conventions: source-coloured arrows, reserved
 lanes, light-dark() theme colours, grey/dashed future state. Regenerate the
@@ -236,7 +236,7 @@ box(
     20,
     W - 80,
     46,
-    "Gmail Read Later App — Architecture",
+    "Gmail Read Later — Architecture",
     fill="#1f3864",
     fill_dark="#2d4f86",
     fontSize=17,
@@ -320,7 +320,7 @@ auth = box(
     180,
     80,
     "<b>gmail_auth.py</b><br>"
-    + desc("OAuth flow, token refresh, token.json / credentials.json"),
+    + desc("OAuth flow, token refresh, token.json / client_secret_*.json"),
     fill=COLOR_CONFIG_GOLD,
     fill_dark=COLOR_CONFIG_GOLD_DARK,
     fontColor_dark="#3d2e00",

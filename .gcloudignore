@@ -1,0 +1,14 @@
+# What `gcloud run deploy --source` uploads. Start from .gitignore, then name
+# every credential explicitly, so none ships even if .gitignore changes.
+# A .gcloudignore replaces gcloud's default rules, so .git is named here too.
+.git
+.gcloudignore
+#!include:.gitignore
+client_secret_*.json
+token*.json
+credentials*
+deploy.env
+deploy.env.*
+.env
+.env.*
+*.old-project.json

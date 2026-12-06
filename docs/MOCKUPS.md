@@ -1,6 +1,6 @@
 # UI Mockups
 
-This document shows what each page of the Gmail Read Later App looks like.
+This document shows what each page of Gmail Read Later looks like.
 
 ## Common chrome
 

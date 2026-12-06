@@ -32,7 +32,7 @@ Features:
         - Multi-level caching (labels, messages, summaries)
         - Configurable TTL for cache entries
         - Automatic retry with exponential backoff
-        - Rate limit handling (HTTP 429)
+        - Rate limit handling (HTTP 429, and Gmail's rate-limit 403)
 
     Security:
         - HTML sanitization using bleach library
@@ -103,6 +103,7 @@ Internal Architecture:
 """
 
 import base64
+import json
 import os
 import re
 import threading
@@ -140,6 +141,54 @@ BATCH_CHUNK_SIZE = 10
 # has to evict the shared label counts. 408 is deliberately absent: a timed-out
 # request may still have been applied.
 DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404})
+# Gmail reports an exhausted per-user quota as a 403 with one of these
+# reasons, not as a 429. Google's guidance is to back off and retry it. The
+# first two come in the body's `errors` list; RATE_LIMIT_EXCEEDED is the
+# google.rpc ErrorInfo reason in its `details` list.
+# Gmail applies nothing on a rate-limited request, so retrying a write is safe,
+# and 403 stays in DEFINITIVE_REJECTION_STATUSES for cache eviction.
+RATE_LIMIT_REASONS = frozenset(
+    {"rateLimitExceeded", "userRateLimitExceeded", "RATE_LIMIT_EXCEEDED"}
+)
+
+
+def _error_reasons(error: HttpError) -> set:
+    """
+    Every `reason` in the error body's `errors` and `details` lists.
+
+    Read from the raw body, not `error.error_details`: googleapiclient keeps
+    only the first of those lists it finds, so a `details` list with no
+    reason in it (a Help link) would hide the `errors` reason.
+    """
+    try:
+        body = json.loads(error.content)
+    except (TypeError, ValueError):
+        return set()
+    err = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(err, dict):
+        return set()
+    entries = []
+    for key in ("errors", "details"):
+        if isinstance(err.get(key), list):
+            entries.extend(err[key])
+    return {
+        e["reason"]
+        for e in entries
+        if isinstance(e, dict) and isinstance(e.get("reason"), str)
+    }
+
+
+def is_rate_limit_error(error: HttpError) -> bool:
+    """True for a 429, or a 403 whose reason is a rate limit."""
+    status = error.resp.status
+    if status == 429:
+        return True
+    return status == 403 and bool(_error_reasons(error) & RATE_LIMIT_REASONS)
+
+
+def is_transient_http_error(error: HttpError) -> bool:
+    """True for HTTP errors worth retrying: 5xx or a rate limit."""
+    return error.resp.status >= 500 or is_rate_limit_error(error)
 
 
 # HTML sanitization configuration for email content
@@ -606,10 +655,10 @@ def retry_with_backoff(
     Retryable Errors:
         - Network errors: SSLError, socket.timeout, ConnectionError, OSError
         - Server errors: HTTP 5xx status codes
-        - Rate limiting: HTTP 429 (Too Many Requests)
+        - Rate limiting: HTTP 429, or a 403 whose reason is a rate limit
 
     Non-Retryable Errors:
-        - Client errors: HTTP 4xx (except 429)
+        - Other client errors: HTTP 4xx
         - All other exceptions (re-raised immediately)
 
     Args:
@@ -652,8 +701,7 @@ def retry_with_backoff(
                         )
                         raise
                 except HttpError as e:
-                    # For HTTP errors, only retry on 5xx server errors or rate limiting
-                    if e.resp.status >= 500 or e.resp.status == 429:
+                    if is_transient_http_error(e):
                         last_exception = e
                         if attempt < max_retries:
                             _module_logger.warning(
@@ -670,7 +718,6 @@ def retry_with_backoff(
                             )
                             raise
                     else:
-                        # Don't retry client errors (4xx except 429)
                         raise
                 except Exception as e:
                     # Don't retry other exceptions
@@ -855,7 +902,9 @@ class GmailManager:
                     response, exception = results.get(key, (None, None))
                     if response is not None and exception is None:
                         responses[key] = response
-                    elif self._is_retryable_item(exception):
+                    elif isinstance(exception, HttpError) and is_transient_http_error(
+                        exception
+                    ):
                         retryable.append(key)
                     else:
                         self.logger.error(f"Batch item {key} failed: {exception}")
@@ -868,13 +917,6 @@ class GmailManager:
             self.logger.error(f"Batch item {key} still rate-limited after retries")
 
         return responses
-
-    @staticmethod
-    def _is_retryable_item(exception) -> bool:
-        """True for per-item errors worth re-batching (429 or 5xx)."""
-        return isinstance(exception, HttpError) and (
-            exception.resp.status >= 500 or exception.resp.status == 429
-        )
 
     @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:

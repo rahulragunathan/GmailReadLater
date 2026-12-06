@@ -12,7 +12,7 @@ import pytest
 from google_auth_oauthlib.flow import Flow
 
 from exceptions import AuthenticationError
-from gmail_auth import GmailAuthenticator
+from gmail_auth import GmailAuthenticator, find_client_secret_file
 
 CLIENT_CONFIG = {
     "web": {
@@ -341,3 +341,60 @@ class TestCredentialRefreshPersistence:
         auth._wrap_credentials_refresh(creds)
         # The wrapper exposes the lock it serializes on
         assert auth._refresh_lock.locked() is False
+
+
+CLIENT_FILE_NAME = "client_secret_1-abc.apps.googleusercontent.com.json"
+
+
+class TestFindClientSecretFile:
+    """The OAuth client JSON is used under the name Google downloads it as."""
+
+    def test_returns_the_single_match(self, tmp_path):
+        # Fails if the glob pattern or the directory it searches is wrong.
+        (tmp_path / CLIENT_FILE_NAME).write_text("{}")
+        assert find_client_secret_file(str(tmp_path)) == str(
+            tmp_path / CLIENT_FILE_NAME
+        )
+
+    def test_none_raises_naming_the_pattern(self, tmp_path):
+        # Fails if a missing client file passes silently.
+        (tmp_path / "credentials.json").write_text("{}")
+        with pytest.raises(FileNotFoundError) as excinfo:
+            find_client_secret_file(str(tmp_path))
+        assert "client_secret_*.json" in str(excinfo.value)
+
+    def test_several_raise_naming_each(self, tmp_path):
+        # Fails if one of several downloads is picked arbitrarily.
+        other = "client_secret_2-def.apps.googleusercontent.com.json"
+        (tmp_path / CLIENT_FILE_NAME).write_text("{}")
+        (tmp_path / other).write_text("{}")
+        with pytest.raises(FileNotFoundError) as excinfo:
+            find_client_secret_file(str(tmp_path))
+        assert CLIENT_FILE_NAME in str(excinfo.value)
+        assert other in str(excinfo.value)
+
+    def test_authenticator_without_path_uses_discovered_file(
+        self, tmp_path, monkeypatch
+    ):
+        # Fails if the default still points at credentials.json.
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / CLIENT_FILE_NAME).write_text(json.dumps(CLIENT_CONFIG))
+        auth = GmailAuthenticator(token_file=str(tmp_path / "token.json"))
+        url, _state = auth.get_authorization_url(REDIRECT_URI)
+        assert url.startswith("https://accounts.google.com/")
+
+    def test_explicit_credentials_file_skips_discovery(self, tmp_path, monkeypatch):
+        # Compatibility: Cloud Run sets CREDENTIALS_FILE to the secret mount,
+        # and a stray download beside it must not take over.
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / CLIENT_FILE_NAME).write_text("{}")
+        (tmp_path / "client_secret_2-def.apps.googleusercontent.com.json").write_text(
+            "{}"
+        )
+        mounted = tmp_path / "mounted.json"
+        mounted.write_text(json.dumps(CLIENT_CONFIG))
+        auth = GmailAuthenticator(
+            credentials_file=str(mounted), token_file=str(tmp_path / "token.json")
+        )
+        url, _state = auth.get_authorization_url(REDIRECT_URI)
+        assert url.startswith("https://accounts.google.com/")

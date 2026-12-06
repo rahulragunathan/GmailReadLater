@@ -1,5 +1,5 @@
 """
-Gmail Read Later App - Flask Web Application
+Gmail Read Later - Flask Web Application
 
 This module provides the main Flask application for browsing and managing Gmail
 emails. It serves as the entry point and handles all HTTP routing, request
@@ -66,13 +66,17 @@ Usage:
     registered in Google Cloud Console.
 """
 
+import errno
+import http.client
 import os
 import re
 import secrets
+import socket
+import ssl
 import threading
 from datetime import timedelta
 from functools import wraps
-from typing import Callable, List
+from typing import Callable, List, Optional, Tuple
 from flask import (
     Flask,
     g,
@@ -84,10 +88,12 @@ from flask import (
     url_for,
 )
 from flask_wtf.csrf import CSRFProtect
+import google.auth.exceptions
 from googleapiclient.errors import HttpError
+import httplib2
 from werkzeug.middleware.proxy_fix import ProxyFix
 from gmail_auth import GmailAuthenticator
-from gmail_manager import GmailManager
+from gmail_manager import GmailManager, is_rate_limit_error
 from token_store import make_token_store, make_epoch_store
 from logger import AppLogger
 from config import Config, __version__ as APP_VERSION
@@ -457,13 +463,52 @@ def init_gmail():
         )
 
 
+# What the Gmail transport raises when the network fails. httplib2 wraps a
+# DNS failure in ServerNotFoundError, and google-auth wraps a failed token
+# refresh in TransportError, so neither is an OSError.
+_NETWORK_ERRORS = (
+    ConnectionError,
+    TimeoutError,
+    ssl.SSLError,
+    socket.gaierror,
+    http.client.HTTPException,
+    httplib2.ServerNotFoundError,
+    google.auth.exceptions.TransportError,
+)
+# A bare OSError would also catch local file errors, which are not Gmail's
+# fault, so only these errno values count.
+_NETWORK_ERRNOS = frozenset(
+    {errno.ENETUNREACH, errno.ENETDOWN, errno.EHOSTUNREACH, errno.EHOSTDOWN}
+)
+
+
+def describe_gmail_failure(error: Exception) -> Optional[Tuple[str, int]]:
+    """
+    The owner-facing message and status for a failed Gmail call, or None
+    when the error is not one. Messages come from a fixed set; Gmail's own
+    error text is logged, never shown.
+    """
+    if isinstance(error, HttpError):
+        if is_rate_limit_error(error):
+            return ErrorMessages.RATE_LIMITED, 429
+        if error.resp.status >= 500:
+            return ErrorMessages.GMAIL_UNAVAILABLE, 502
+        return ErrorMessages.GMAIL_REFUSED.format(status=error.resp.status), 502
+    if isinstance(error, _NETWORK_ERRORS) or (
+        isinstance(error, OSError) and error.errno in _NETWORK_ERRNOS
+    ):
+        return ErrorMessages.GMAIL_UNREACHABLE, 502
+    return None
+
+
 def page_handler(func: Callable) -> Callable:
     """
     Decorator for HTML page routes: initialize Gmail, then render.
 
     Redirects to /authorize when authorization is needed; on any other
-    failure logs the detail and returns a generic error page (500) so
-    internal exception text never reaches the browser.
+    failure logs the detail and renders the error page with the message
+    describe_gmail_failure() picks, or a generic one (500), so internal
+    exception text never reaches the browser.
     """
 
     @wraps(func)
@@ -475,7 +520,11 @@ def page_handler(func: Callable) -> Callable:
             return redirect(url_for("authorize"))
         except Exception as e:
             logger.error(f"Error in {func.__name__}: {e}")
-            return render_template("error.html", error="Something went wrong."), 500
+            message, status = describe_gmail_failure(e) or (
+                ErrorMessages.UNEXPECTED,
+                500,
+            )
+            return render_template("error.html", error=message), status
 
     return wrapper
 
@@ -654,18 +703,22 @@ def api_handler(func: Callable) -> Callable:
     @wraps(func)
     def wrapper(*args, **kwargs):
         try:
-            init_gmail()
             try:
+                init_gmail()
                 return func(*args, **kwargs)
-            except HttpError as e:
+            except Exception as e:
                 # Gmail refused or failed the call, and the manager no longer
                 # swallows that into a false success (KI-01, KI-04). Translate
-                # it into the app's own hierarchy so there is ONE place that
-                # decides a status code: GmailAPIError already means 502.
-                # Gmail's own error text stays in the log, never in the
-                # response.
+                # it into the app's own hierarchy, so GmailAppError is the one
+                # place a status code is decided.
+                failure = describe_gmail_failure(e)
+                if failure is None:
+                    raise
                 logger.error(f"Gmail API error in {func.__name__}: {e}")
-                raise GmailAPIError(ErrorMessages.API_ERROR, original_error=e) from e
+                message, status = failure
+                raise GmailAPIError(
+                    message, original_error=e, status_code=status
+                ) from e
         except AuthorizationRequired:
             return api_error("Authorization required. Please visit /authorize", 401)
         except ValidationError as e:
@@ -824,7 +877,7 @@ if __name__ == "__main__":
     # runs under gunicorn, so this block never executes there.
     os.environ.setdefault("OAUTHLIB_INSECURE_TRANSPORT", "1")
 
-    logger.info(f"Starting Gmail Read Later App on http://{Config.HOST}:{Config.PORT}")
+    logger.info(f"Starting Gmail Read Later on http://{Config.HOST}:{Config.PORT}")
     logger.info(f"Debug mode: {Config.FLASK_DEBUG}")
     logger.info(f"Configuration: {Config.get_summary()}")
     app.run(host=Config.HOST, port=Config.PORT, debug=Config.FLASK_DEBUG, threaded=True)

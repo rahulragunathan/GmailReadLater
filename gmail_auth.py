@@ -30,7 +30,8 @@ Security:
     - Redirect URIs must be registered in Google Cloud Console
 
 Required Files:
-    - credentials.json: OAuth 2.0 client credentials from Google Cloud Console
+    - client_secret_*.json: the OAuth 2.0 client JSON, under the name Google
+      downloads it as (or the path in CREDENTIALS_FILE)
     - token.json: Auto-generated file storing user authentication tokens
 
 Environment:
@@ -49,6 +50,7 @@ Example:
     >>> # Use service for Gmail API calls
 """
 
+import glob
 import json
 import os
 import threading
@@ -67,6 +69,37 @@ from token_store import LocalFileTokenStore
 SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
 
 
+CLIENT_SECRET_PATTERN = "client_secret_*.json"
+
+
+def find_client_secret_file(directory="."):
+    """Return the one OAuth client JSON in ``directory``, under the name Google
+    downloads it as (``client_secret_<id>.apps.googleusercontent.com.json``).
+
+    Exactly one must exist. None, or several (an old download left beside a
+    new one), raises FileNotFoundError naming what was found, rather than
+    guessing which client to sign in with.
+    """
+    matches = sorted(
+        path
+        for path in glob.glob(os.path.join(directory, CLIENT_SECRET_PATTERN))
+        if os.path.isfile(path)
+    )
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise FileNotFoundError(
+            f"No {CLIENT_SECRET_PATTERN} found in '{directory}'. Download the "
+            "OAuth client JSON from Google Cloud Console and leave it in the "
+            "project root under its downloaded name (see docs/GMAIL_SETUP.md)."
+        )
+    names = ", ".join(os.path.basename(path) for path in matches)
+    raise FileNotFoundError(
+        f"Several {CLIENT_SECRET_PATTERN} files found in '{directory}': {names}. "
+        "Keep only the current client's file."
+    )
+
+
 class GmailAuthenticator:
     # Cap on concurrently pending sign-in flows, so anonymous traffic to
     # /authorize can't grow the pending-flow map without bound
@@ -74,7 +107,7 @@ class GmailAuthenticator:
 
     def __init__(
         self,
-        credentials_file="credentials.json",
+        credentials_file=None,
         token_file="token.json",
         token_store=None,
         request_timeout=None,
@@ -160,22 +193,25 @@ class GmailAuthenticator:
         Returns:
             Tuple of (authorization_url, state) where state should be stored in session
         """
-        if not os.path.exists(self.credentials_file):
-            self.logger.error(f"Credentials file '{self.credentials_file}' not found")
+        # Resolved per sign-in, not at construction: importing the app must
+        # not fail on a fresh clone that has no client file yet.
+        credentials_file = self.credentials_file or find_client_secret_file()
+        if not os.path.exists(credentials_file):
+            self.logger.error(f"Credentials file '{credentials_file}' not found")
             raise FileNotFoundError(
-                f"'{self.credentials_file}' not found. "
+                f"'{credentials_file}' not found. "
                 "Please download your OAuth 2.0 credentials from Google Cloud Console."
             )
 
         flow = Flow.from_client_secrets_file(
-            self.credentials_file,
+            credentials_file,
             scopes=SCOPES,
             redirect_uri=redirect_uri,
         )
 
         # Force the consent screen only when we still need a refresh token.
         # Once one is stored, repeat sign-ins (e.g. on a new device) use
-        # select_account, skipping the consent + unverified-app screens. The
+        # select_account, skipping the consent screen. The
         # returning flow yields no new refresh token, and _save_credentials
         # preserves the stored one so silent refresh keeps working.
         prompt = "select_account" if self._has_stored_refresh_token() else "consent"

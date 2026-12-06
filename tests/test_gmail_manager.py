@@ -11,7 +11,7 @@ import pytest
 from googleapiclient.errors import HttpError
 
 from exceptions import NotFoundError
-from tests.conftest import make_batch_response
+from tests.conftest import gmail_403, make_batch_response
 
 LABELS_RESPONSE = {
     "labels": [
@@ -103,6 +103,99 @@ class TestGetMessageDetailsRetry:
         manager = manager_factory([(503, {"error": {"message": "down"}})] * 4)
         with pytest.raises(HttpError):
             manager.get_message_details("m1")
+
+
+class TestRateLimit403:
+    """Gmail reports an exhausted per-user quota as a 403 with reason
+    rateLimitExceeded, not as a 429. Google's guidance is to back off and
+    retry it, like a 429. Other 403s (no permission) must still fail at once."""
+
+    def test_rate_limit_403_is_retried(self, manager_factory, no_retry_sleep):
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, gmail_403("rateLimitExceeded")),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        messages = manager.get_label_messages("Media Archive")
+        assert [m["id"] for m in messages] == ["m1"]
+
+    def test_rate_limit_403_with_error_info_details_is_retried(
+        self, manager_factory, no_retry_sleep
+    ):
+        # Fails if only the `errors` list is read, or RATE_LIMIT_EXCEEDED is
+        # not a rate-limit reason. The `errors` reason here is a generic one,
+        # so the google.rpc `details` list is the only place the rate limit
+        # shows.
+        body = gmail_403("forbidden")
+        body["error"]["details"] = [
+            {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "RATE_LIMIT_EXCEEDED",
+                "domain": "googleapis.com",
+            }
+        ]
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, body),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        messages = manager.get_label_messages("Media Archive")
+        assert [m["id"] for m in messages] == ["m1"]
+
+    def test_rate_limit_403_with_reasonless_details_is_retried(
+        self, manager_factory, no_retry_sleep
+    ):
+        # Fails if only error_details is read. A `details` list with no
+        # ErrorInfo (here a Help link) hides the `errors` reason from it.
+        body = gmail_403("rateLimitExceeded")
+        body["error"]["details"] = [
+            {
+                "@type": "type.googleapis.com/google.rpc.Help",
+                "links": [{"url": "https://developers.google.com/gmail"}],
+            }
+        ]
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, body),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        messages = manager.get_label_messages("Media Archive")
+        assert [m["id"] for m in messages] == ["m1"]
+
+    def test_malformed_reason_does_not_hide_the_rate_limit(
+        self, manager_factory, no_retry_sleep
+    ):
+        # Fails if a non-string `reason` raises TypeError while the reasons
+        # are collected, which replaces the 403 with a crash and stops the
+        # valid rateLimitExceeded beside it from being retried.
+        body = gmail_403("rateLimitExceeded")
+        body["error"]["details"] = [{"reason": ["not", "a", "string"]}]
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, body),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        messages = manager.get_label_messages("Media Archive")
+        assert [m["id"] for m in messages] == ["m1"]
+
+    def test_permission_403_is_not_retried(self, manager_factory, no_retry_sleep):
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, gmail_403("insufficientPermissions")),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        with pytest.raises(HttpError):
+            manager.get_label_messages("Media Archive")
 
 
 class TestSingleModify:

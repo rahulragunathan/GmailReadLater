@@ -1,5 +1,5 @@
 """
-Shared pytest fixtures for the Gmail Read Later App test suite.
+Shared pytest fixtures for Gmail Read Later test suite.
 
 The Gmail API is faked at the HTTP boundary using
 googleapiclient.http.HttpMockSequence, so tests exercise the real client
@@ -18,6 +18,17 @@ from googleapiclient.http import HttpMockSequence
 from gmail_manager import GmailManager
 
 BATCH_BOUNDARY = "batch_test_boundary"
+
+
+def gmail_403(reason):
+    """A 403 body in the shape Gmail returns, with one `errors` reason."""
+    return {
+        "error": {
+            "code": 403,
+            "message": "Quota exceeded for quota metric 'Total Query Cost'",
+            "errors": [{"domain": "usageLimits", "reason": reason}],
+        }
+    }
 
 
 def make_batch_response(parts):

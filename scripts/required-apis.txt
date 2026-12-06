@@ -1,0 +1,28 @@
+# Google APIs this project keeps enabled. scripts/deploy.sh enables every
+# API listed here and offers to disable every other one, so adding a
+# dependency means adding a line here. One API per line; text after `#` is
+# a comment.
+
+# The app itself
+gmail.googleapis.com             # read, label and trash mail
+secretmanager.googleapis.com     # OAuth client JSON, Flask key, allowed email
+storage.googleapis.com           # the token bucket
+storage-api.googleapis.com       # kept on by storage.googleapis.com
+storage-component.googleapis.com # kept on by storage.googleapis.com
+logging.googleapis.com           # app logs, and the login-event line
+monitoring.googleapis.com        # the login alert and its email channel
+
+# Building and running it
+run.googleapis.com               # Cloud Run
+cloudbuild.googleapis.com        # builds the container from source
+artifactregistry.googleapis.com  # stores the built image
+containerregistry.googleapis.com # turned on by cloudbuild, which depends on it
+pubsub.googleapis.com            # turned on by cloudbuild, which depends on it
+iam.googleapis.com               # the runtime and build service accounts
+iamcredentials.googleapis.com    # service-account tokens
+
+# gcloud itself
+serviceusage.googleapis.com      # listing, enabling and disabling APIs
+servicemanagement.googleapis.com # API metadata behind serviceusage
+servicecontrol.googleapis.com    # API usage checks
+cloudresourcemanager.googleapis.com # project IAM policy

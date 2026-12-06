@@ -748,6 +748,12 @@ any anonymous caller can read it. And no status code is returned, so Flask
 sends 200: monitoring records a successful request for a service that cannot
 authenticate anyone.
 
+With `CREDENTIALS_FILE` unset, as in local development, the app looks for a
+single `client_secret_*.json` instead. When it finds several, the error names
+each file, and Google's download names carry the OAuth client ID and the
+project number. Cloud Run sets `CREDENTIALS_FILE`, so the deployed app shows
+only the mount path.
+
 ### Steps To Reproduce
 
 `predicted, not run`
@@ -771,6 +777,220 @@ really is unavailable, rather than the request being wrong. `@page_handler`'s
 generic message is the model. The route is deliberately outside the decorator
 because it must work before Gmail is initialized, so the fix is local to the
 `except` block.
+
+---
+
+<a id="ki-28"></a>
+
+## KI-28 — Dependabot reports 15 open alerts in the JavaScript test tools
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [package.json](../package.json) — `"vitest": "^5.0.0"`, [.dockerignore](../.dockerignore) — `node_modules`
+**Source:** handoff from a cloud session, 2026-12-04; alerts re-read with `gh api`, 2026-12-06
+
+### What Happens
+
+GitHub's Dependabot lists 15 open alerts on `main`: 5 High, 9 Medium and 1
+Low. Every one is in a development dependency of the vitest and jsdom test
+harness, pulled in by `vitest` and `jsdom` in `package.json`:
+
+| Package | Alerts | First patched |
+| --- | --- | --- |
+| `vite` | 1 High, 4 Medium, 1 Low | 8.2.4 |
+| `undici` | 3 High, 3 Medium | 8.12.2 |
+| `@vitest/mocker` | 2 Medium | 5.0.3 |
+| `source-map-js` | 1 High | 1.2.2 |
+
+None of them ships. `.dockerignore` keeps `node_modules`, `package.json` and
+the lockfile out of the image, so the deployed app contains no JavaScript
+tooling. The exposure is a developer machine running `npm test`, and the
+advisories mostly need a running Vite dev server, a Windows path, or a
+malicious server answering `undici`, none of which the test run provides. The
+rating is High only because of the security floor.
+
+### Steps To Reproduce
+
+1. `gh api "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100"`
+   lists the 15 alerts, each with `"scope": "development"`. Observed
+   2026-12-06.
+
+### Example Scenario
+
+A real vulnerability in a runtime dependency arrives in the same Dependabot
+list and is lost among 15 alerts that never mattered, because the list has
+been red for weeks.
+
+### Notes For A Fix
+
+- Raise `vitest` and `jsdom` in `package.json` as far as needed to pull the
+  patched versions, run `npm install` so both `package-lock.json` and the
+  installed packages move to them, then run `npm test` and `pytest`.
+- It lands as its own patch release, with `__version__` bumped in
+  `config.py` and a CHANGELOG section in the same commit.
+- Turning on Dependabot security updates ([ENH-10](ENHANCEMENTS.md#enh-10))
+  would have opened this fix as a pull request.
+
+---
+
+<a id="ki-29"></a>
+
+## KI-29 — Edge cases in deploy.sh input handling and ignore rules
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [scripts/deploy.sh](../scripts/deploy.sh) — `done <<<"$list"`, [scripts/deploy.sh](../scripts/deploy.sh) — `require_format TOKEN_BUCKET`, [.gitignore](../.gitignore) — `deploy.env.*`
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, personal-mode migration phase
+
+### What Happens
+
+A grouped entry: small gaps in the deploy script's own checks, each found by
+review and read from the code. Rated High by the security floor, since two
+touch information disclosure.
+
+- **An empty API list stops the run.** `read_enabled_apis()` feeds the list
+  through a here-string. An empty list still gives one blank line, the
+  `[ -n "$api" ] && …` guard returns 1, and `set -e` ends the run with no
+  message. Real gcloud cannot list zero APIs (Service Usage itself must be on
+  for the call to work), so this is reachable only from a fake.
+- **Long dotted bucket names are refused.** The `TOKEN_BUCKET` check caps the
+  whole name at 63 characters. Google allows dotted names up to 222, with 63
+  per part.
+- **Two error paths still echo input.** An unknown key made of capitals is
+  printed by name, and a bad `EXTRA_KEEP_APIS` entry is printed whole, comment
+  included.
+- **Ignore rules cover root-level dot variants only.** `.gitignore` and
+  `.gcloudignore` miss `deploy.env~`, `.env~` and `token.json.bak`;
+  `.dockerignore` matches its patterns at the root only.
+- **A dry run cannot see resources behind a disabled API.** On a project where
+  Monitoring or Secret Manager was turned off after setup, a dry run plans
+  creates for resources that still exist, and can ask for `ALLOWED_USER_EMAIL`
+  a real run would not need.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Write `deploy.env~` beside `deploy.env`, then run
+   `git check-ignore --no-index deploy.env~`. It exits 1: the backup can be
+   committed.
+2. Set `TOKEN_BUCKET` to two 35-character parts joined by a dot. The run stops
+   with "TOKEN_BUCKET is not valid".
+
+### Example Scenario
+
+An editor leaves `deploy.env~` beside the real file. `git add .` stages it, and
+the owner's address reaches the repository.
+
+### Notes For A Fix
+
+Test each member in `tests/test_deploy_script.py`. Use `if [ -n "$api" ]` in
+the loop. Check the bucket per dot-separated part. Print line numbers or
+setting names, never values. Widen the patterns to `deploy.env*`, `.env*` and
+`token*.json*` with the example files excepted, and add `**/` forms to
+`.dockerignore`.
+
+---
+
+<a id="ki-30"></a>
+
+## KI-30 — A token refresh that cannot reach Google sends the owner to sign in again
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `self.logger.warning(f"Failed to refresh credentials: {e}")`
+**Source:** gpt-6.2-sol:high — phase review pass 2, personal-mode migration phase
+
+### What Happens
+
+`needs_authorization()` refreshes expired credentials and catches every
+exception:
+
+```python
+            except Exception as e:
+                self.logger.warning(f"Failed to refresh credentials: {e}")
+                return True
+```
+
+A network failure during that refresh therefore reads as "authorization
+needed". `init_gmail()` raises `AuthorizationRequired`, so a page redirects to
+Google's consent screen and an API route answers 401, instead of "Could not
+reach Gmail". Rated High by the security floor, since it is in the OAuth path.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Start with a stored token that has expired and has a refresh token.
+2. Make `Credentials.refresh()` raise `google.auth.exceptions.TransportError`.
+3. Open a folder page. It redirects to `/authorize`; it should show the
+   "Could not reach Gmail" page with 502.
+
+### Example Scenario
+
+The first request after a cold start comes while the network is flaky. The
+phone shows Google's consent screen, and the owner signs in again for a
+problem that would have cleared in seconds.
+
+### Notes For A Fix
+
+Catch only `google.auth.exceptions.RefreshError` there, which is what a
+revoked or expired grant raises, and let `TransportError` propagate to the
+handlers, which already describe it. Related: [KI-25](#ki-25).
+
+---
+
+<a id="ki-31"></a>
+
+## KI-31 — The OAuth-client replacement steps can leave the old token in use
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Docs
+**Where:** [README.md](../README.md) — `### Replace the OAuth client`
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, personal-mode migration phase
+
+### What Happens
+
+The README's steps delete `token.json` from the bucket, then re-run the deploy
+script. Three gaps:
+
+- An old instance that refreshes its token during the rollout writes it back,
+  so the new revision can start with the old client's token.
+- Step 4 says the re-run starts a fresh revision, but "Check the deployment"
+  says a re-run with no change may reuse the current one, and nothing in these
+  steps changes the service.
+- Step 3 names the default bucket, not a `TOKEN_BUCKET` override.
+
+Rated High by the security floor, since it is about the token store.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Follow the steps while an old instance is serving and its token is near
+   expiry.
+2. After the redeploy, open the app. It may load without the consent screen,
+   still on the old client's token.
+
+### Example Scenario
+
+The owner replaces a leaked client secret and believes the old grant is gone,
+but the app keeps running on a token the old client issued.
+
+### Notes For A Fix
+
+Force a new revision explicitly (an env-var change such as a rotation date),
+wait until it serves all traffic, then delete the token from the configured
+bucket and sign in. Revoking the old client's grant at Google makes the order
+not matter.
 
 ---
 
@@ -987,7 +1207,7 @@ does not resolve renders as an empty folder.
 
 <a id="ki-17"></a>
 
-## KI-17 — Not-found and bad-request conditions are reported as 500
+## KI-17 — Not-found and bad-request conditions get the wrong status
 
 **Severity:** Medium
 **Likelihood:** Likely
@@ -998,19 +1218,13 @@ does not resolve renders as an empty folder.
 
 ### What Happens
 
-Both handlers end in a catch-all that flattens everything to a server error.
+Neither handler maps a not-found or a client error to its own status.
 
-`page_handler` turns a Gmail 404 into a 500 page:
-
-```python
-        except Exception as e:
-            logger.error(f"Error in {func.__name__}: {e}")
-            return render_template("error.html", error="Something went wrong."), 500
-```
-
-A hex-shaped message id that was deleted elsewhere passes the route guard,
-`messages.get` raises 404, and the reader sees "Something went wrong" instead
-of "that message is gone". `exceptions.py` defines `NotFoundError` mapped to
+`page_handler` sends a Gmail 404 through `describe_gmail_failure()`, which
+treats it like any other refusal. A hex-shaped message id that was deleted
+elsewhere passes the route guard, `messages.get` raises 404, and the reader
+sees "Gmail refused the request (HTTP 404)." with status 502 instead of "that
+message is gone" with 404. `exceptions.py` defines `NotFoundError` mapped to
 404; nothing raises it here.
 
 `api_handler` does the same to client errors. `request.get_json()` raises
@@ -1030,21 +1244,14 @@ which answers 500. A JSON list or integer body reaches `data.get(...)` and
 raises `AttributeError` the same way, and an unhashable element in
 `message_ids` fails later inside `dict.fromkeys`.
 
-**Transport failures below `HttpError` land here too.** `api_handler`
-translates a `googleapiclient` `HttpError` into `GmailAPIError` (502), but an
-exhausted `socket.timeout`, `ssl.SSLError`, `ConnectionError` or other
-`OSError` escapes `@retry_with_backoff` and falls through to the generic 500.
-So a Gmail outage reports 502 when it answers with a status line and 500 when
-the connection dies: two codes for one failure mode.
-
 ### Steps To Reproduce
 
 `predicted, not run`
 
 1. Open `/message/<id>` with a well-formed hex id that Gmail does not have,
    for example a message deleted forever from Trash.
-2. The page says "Something went wrong" with status 500. Expected: a 404
-   page saying the message is gone.
+2. The page says "Gmail refused the request (HTTP 404)." with status 502.
+   Expected: a 404 page saying the message is gone.
 
 (A message that is only in Trash still loads: trash is a label, so
 `messages.get` succeeds.)
@@ -1052,7 +1259,7 @@ the connection dies: two codes for one failure mode.
 ### Example Scenario
 
 You open a bookmarked message whose Trash copy Gmail has since purged. The
-page says "Something went wrong", suggesting the app is broken rather than the
+page says Gmail refused the request, which reads as a fault rather than the
 message being gone. Meanwhile the monitoring signal is wrong in both directions:
 client mistakes inflate the 500 rate, and a real 500 is harder to spot.
 
@@ -1065,31 +1272,25 @@ For the API side, parse the body with `request.get_json(silent=True)` and raise
 `ValidationError` when it is `None` or not a dict, and validate each id as a
 hex string in `validate_message_ids` before anything downstream can choke on
 it. `api_handler` should let `HTTPException` through rather than swallowing it.
-
-Widening the `HttpError` clause to `except (HttpError, OSError)` catches the
-transport failures (`SSLError`, `TimeoutError` and `ConnectionError` are all
-`OSError` subclasses), but it would also relabel local I/O errors as "Gmail API
-error occurred". Decide the message and the boundary together with the 404
-mapping above. Credential failure is a separate case: see [KI-25](#ki-25).
+`describe_gmail_failure()` in `app.py` is the place to add the 404 case.
+Credential failure is a separate case: see [KI-25](#ki-25).
 
 ---
 
 <a id="ki-09"></a>
 
-## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing, and 403 rate limits are not retried
+## KI-09 — `GMAIL_MAX_RETRIES` controls almost nothing
 
 **Severity:** Medium
 **Likelihood:** Rare
 **Path:** Happy Path
 **Area:** Code
-**Where:** [gmail_manager.py](../gmail_manager.py) — `def retry_with_backoff(`, [gmail_manager.py](../gmail_manager.py) — `def _is_retryable_item(`, [config.py](../config.py) — `GMAIL_MAX_RETRIES = int(`
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def retry_with_backoff(`, [config.py](../config.py) — `GMAIL_MAX_RETRIES = int(`
 **Source:** gpt-5.6-sol — repo review, workflow adoption
 
 ### What Happens
 
-Two separate defects in the same retry machinery.
-
-**The configured retry count is inert.** Every decorated method carries a bare
+The configured retry count is inert. Every decorated method carries a bare
 `@retry_with_backoff()`, which binds `max_retries=DEFAULT_MAX_RETRIES`, the
 literal `3`, at import time:
 
@@ -1110,14 +1311,7 @@ retry count for failed API calls. `GmailManager.request_timeout` is the same
 kind of dead setting: it is stored and logged, and the real timeout is set in
 `gmail_auth.py`.
 
-**Gmail's retryable 403s are treated as permanent.** Only 429 and 5xx are
-retried. Gmail also returns HTTP 403 with reasons `rateLimitExceeded` and
-`userRateLimitExceeded`, which
-[Google's error guidance](https://developers.google.com/workspace/gmail/api/guides/handle-errors)
-says to handle with exponential backoff. Here they fall straight through to
-placeholders, zero counts, or a failed change.
-
-Rated Rare: the defects are always present, but they only cost anything when
+Rated Rare: the defect is always present, but it only costs anything when
 Gmail is already failing.
 
 ### Steps To Reproduce
@@ -1132,18 +1326,16 @@ Gmail is already failing.
 
 You set `GMAIL_MAX_RETRIES=5` after seeing transient failures, restart, and
 nothing changes: every path except batch re-batching still gives up after
-three retries. Separately, a burst of bulk actions trips Gmail's per-user rate
-limit, which answers 403 `userRateLimitExceeded`; the app treats it as a
-permanent error and the operation fails outright instead of backing off.
+three retries. A burst that trips Gmail's per-user rate limit is retried, but
+only three times over about 7 seconds, which a per-minute quota can outlast.
 
 ### Notes For A Fix
 
 Make retrying instance-aware rather than decoration-time: a helper method that
 reads `self.max_retries`, or a decorator that resolves the count from `self`
-at call time. Then extend the retryable set to parse the `HttpError` reason
-and include the two documented rate-limit reasons, in both
-`retry_with_backoff` and `_is_retryable_item`. Honour `Retry-After` when Gmail
-sends it, and add jitter so concurrent threads do not retry in lockstep.
+at call time. `is_transient_http_error()` already decides what is retried.
+Honour `Retry-After` when Gmail sends it, and add jitter so concurrent threads
+do not retry in lockstep.
 
 `max_retries` is stored on the class, so constructing a second `GmailManager`
 changes the batch retry count seen by existing ones. Fix that in the same
@@ -1237,7 +1429,7 @@ After that the service is cached for the life of the process:
 ```
 
 When the stored refresh token stops working (revoked in the Google account,
-password change, or the consent screen left in Testing), the next access-token
+password change, or six months unused), the next access-token
 refresh raises `google.auth.exceptions.RefreshError` inside a Gmail call. That
 is neither an `HttpError` nor an `OSError`, so `@retry_with_backoff` re-raises
 it at once, and the handlers turn it into a generic 500: "Something went

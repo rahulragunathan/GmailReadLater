@@ -9,7 +9,7 @@ beyond the provided responses, so "exactly one batch call" is structural.
 """
 
 import gmail_manager as gm
-from tests.conftest import make_batch_response
+from tests.conftest import gmail_403, make_batch_response
 
 from tests.test_gmail_manager import LABELS_RESPONSE, metadata_message
 
@@ -424,7 +424,7 @@ class TestBulkModifyFailureInvalidation:
 
 
 class TestPerItemRetry:
-    """Retryable per-item failures (429/5xx) inside a batch are re-batched
+    """Retryable per-item failures (5xx, rate limits) inside a batch are re-batched
     with backoff; non-retryable ones are not. Confirmed in production:
     Gmail's per-user concurrency cap 429s items in wide batches."""
 
@@ -478,6 +478,20 @@ class TestPerItemRetry:
         manager.get_labels()
         summaries = manager.get_message_summaries([{"id": "m1"}, {"id": "m2"}])
         assert [s["subject"] for s in summaries] == ["Good", "Recovered"]
+
+    def test_rate_limit_403_item_is_rebatched(self, manager_factory, no_retry_sleep):
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                make_batch_response([("m1", 403, gmail_403("rateLimitExceeded"))]),
+                make_batch_response(
+                    [("m1", 200, metadata_message("m1", "Back", "a@b.com", "", []))]
+                ),
+            ]
+        )
+        manager.get_labels()
+        summaries = manager.get_message_summaries([{"id": "m1"}])
+        assert summaries[0]["subject"] == "Back"
 
     def test_retry_gives_up_after_max_retries(self, manager_factory, no_retry_sleep):
         manager = manager_factory(

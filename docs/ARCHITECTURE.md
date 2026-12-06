@@ -1,11 +1,11 @@
 # Architecture
 
-Gmail Read Later App is a single-user Flask web application for reading
+Gmail Read Later is a single-user Flask web application for reading
 newsletters that arrive in Gmail, organized by hierarchical labels. It
 talks to the Gmail API directly with aggressive batching and caching so
 browsing is fast, runs locally for development, and deploys to **Cloud
 Run** (gunicorn container, scale-to-zero, app-level auth gate, OAuth token
-in GCS) — see [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
+in GCS) — see [Deploy to Cloud Run](../README.md#deploy-to-cloud-run).
 A Firestore-backed sync layer was considered and deferred (batching already
 made browsing fast enough) — see "Decisions taken and not taken" in
 [AGENTS.md](../AGENTS.md).
@@ -55,13 +55,18 @@ cached and repeats on every page load and every scroll fetch — see
 
 - `_batched_fetch(keys, build_request)` is the shared mechanism for
   multi-item reads: it deduplicates keys, chunks them at 10 per round-trip
-  through `_execute_batch()`, re-batches per-item 429/5xx failures with
+  through `_execute_batch()`, re-batches per-item transient failures with
   exponential backoff (up to `max_retries` rounds), and only then degrades
   per item — a failed item (or even a failed batch call) yields a
   placeholder summary / zero counts / per-message failure flag, never a
   failed page.
-- Whole-batch transport failures (429/5xx/network) retry with exponential
-  backoff via `@retry_with_backoff()`.
+- Whole-batch transport failures (5xx, rate limits, network) retry with
+  exponential backoff via `@retry_with_backoff()`.
+- One rule, `is_transient_http_error()`, decides what both paths retry: 5xx,
+  429, and a 403 whose reason is in `RATE_LIMIT_REASONS`
+  (`rateLimitExceeded`, `userRateLimitExceeded`, or the google.rpc
+  `RATE_LIMIT_EXCEEDED`). Gmail reports an exhausted per-user quota that way,
+  not as a 429. Any other 403 fails at once.
 - Bulk label changes (mark read/unread, add/remove label) use Gmail's
   native `batchModify` — one API call for up to 1000 message IDs.
 - Bulk trash sends individual `trash()` calls through the batch endpoint
@@ -93,14 +98,16 @@ caller could not tell a failure from a real answer — a rejected delete looked
 like success, a failed listing looked like an empty folder, and a failed
 status lookup looked like "read, not saved".
 
-Failures now propagate. A transient error (5xx, 429, network) is retried with
+Failures now propagate. A transient error (5xx, 429, a rate-limit 403, network) is retried with
 exponential backoff; a persistent one reaches the route, where `api_handler`
-translates a `googleapiclient` `HttpError` into `GmailAPIError` so a single
-exception class decides the 502, and `page_handler` renders an error page.
-Gmail's own error text is logged and never returned to the client. Transport
-errors that are not `HttpError` — an exhausted timeout, SSL or connection
-failure — still fall through to the generic 500 handler; folding those into
-the same 502 belongs with the rest of the status mapping in
+translates a `googleapiclient` `HttpError` or a network error, including
+one raised while Gmail is first initialized, into `GmailAPIError` so a single
+exception class decides the status, and `page_handler` renders an error page.
+Both take the message from `describe_gmail_failure()`: a rate limit (429),
+Gmail not responding, Gmail unreachable, or Gmail refused the request with its
+HTTP status (502). Anything else gets a generic message.
+Gmail's own error text is logged and never returned to the client. A Gmail
+404 still gets the refusal message and 502 rather than its own 404: see
 [KI-17](KNOWN_ISSUES.md#ki-17).
 
 An empty list is still a legitimate answer, and that has not changed: a label
@@ -122,13 +129,44 @@ toggles rather than leaving them clickable with stale state.
 
 Locally: `python app.py` (Flask dev server, no auth gate, token on disk).
 Deployed: gunicorn (1 worker × 8 threads, non-root) in a `python:3.14-slim`
-container on Cloud Run with `min-instances=0 --max-instances=1`; TLS
-terminated by Cloud Run (`ProxyFix` honors `X-Forwarded-Proto`, not the
-spoofable `-Host`); OAuth client JSON and the Flask secret key mounted from
-Secret Manager; token persisted to GCS. `ALLOWED_USER_EMAIL` enables the
-auth gate: every route requires a session signed in as the owner, and the
-OAuth callback verifies which account was authorized before saving a token.
-Full runbook: [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
+container on Cloud Run, in a Google Cloud project created in Google Auth
+Platform Personal mode, so only the project's creator can authorize the app.
+`scripts/deploy.sh` builds and redeploys it; the steps are in
+[Deploy to Cloud Run](../README.md#deploy-to-cloud-run).
+
+- **Auth gate**: `ALLOWED_USER_EMAIL` makes every route require a session
+  signed in as the owner. The OAuth callback verifies which account was
+  authorized *before* saving a token, so strangers can neither browse nor
+  poison the stored token. `/authorize`, `/oauth2callback`, `/logout` and
+  static assets are the only ungated paths; `/logout` is a POST and still
+  carries CSRF protection.
+- **Identities**: the service runs as its own service account,
+  `gmail-read-later-run`, with no project-wide role. It can read the three
+  secrets and use the token bucket (`objectAdmin`, plus `legacyBucketReader`
+  for the `storage.buckets.get` that `GcsTokenStore` calls). Builds run as a
+  second account, `gmail-read-later-build`, holding only `roles/run.builder`.
+- **Secrets**: Secret Manager holds the OAuth client JSON, mounted read-only
+  at `/secrets/credentials.json`, plus the Flask secret key and the allowed
+  email, exposed as env vars. None of them appears on a command line or in
+  the service's env-var listing.
+- **Token**: lives at `gs://<project-id>-token/token.json` (`GcsTokenStore`),
+  in a bucket with uniform access and public access prevention. Refreshed
+  tokens are written back, so scale-to-zero and redeploys never force a
+  re-login.
+- **Login alert**: every successful sign-in logs one `login-event` line.
+  A Cloud Monitoring log-based alert (`scripts/login-alert.json`) matches it
+  in the service's stdout log and emails the owner, at most once every five
+minutes. It detects rather than
+  prevents, and pairs with "Sign Out All Devices", which bumps a persisted
+  session epoch and invalidates every session at once.
+- **HTTPS**: Cloud Run terminates TLS. `SECURE_COOKIES=true` marks the
+  session cookie `Secure`, and `ProxyFix` honors `X-Forwarded-Proto`, not the
+  spoofable `-Host`. `APP_BASE_URL` fixes the OAuth redirect URI to the
+  custom domain.
+- **Scale and cost**: `--min=0 --max=1` at the service level, so at most one
+  instance runs, even during a rollout. One small instance at single-user
+  traffic costs about $0 a month.
+- **APIs**: only the APIs in `scripts/required-apis.txt` stay enabled.
 
 ## Security
 
@@ -152,7 +190,8 @@ Full runbook: [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
   sandbox omits `allow-scripts`, so anything bleach misses is inert.
 - CSRF tokens (Flask-WTF) required on all POST endpoints; internal
   exception detail is logged, never returned to the client.
-- `credentials.json` / `token.json` are git-ignored, local-only files.
+- The `client_secret_*.json` file and `token.json` are git-ignored,
+  local-only files, and `.gcloudignore` keeps them out of a source deploy.
 
 ## Testing
 

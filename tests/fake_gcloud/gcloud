@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""A strict stand-in for the gcloud CLI, for tests of scripts/deploy.sh.
+
+It answers only the command shapes the deploy script uses, from a JSON state
+file it also updates, so one test can run the script twice and see the
+second run meet what the first created. Any other command shape exits 2:
+a typo in the script fails a test instead of passing silently.
+
+Flags must be written `--name=value`. Each call is appended to the log as
+one JSON line: argv, stdin (read only for `--data-file=-`), and the contents
+of any `--*-from-file` file, read while the file still exists.
+
+Environment: FAKE_GCLOUD_STATE (state file), FAKE_GCLOUD_LOG (call log).
+"""
+
+import json
+import os
+import sys
+
+STATE_PATH = os.environ["FAKE_GCLOUD_STATE"]
+LOG_PATH = os.environ["FAKE_GCLOUD_LOG"]
+
+
+# Commands that need an API the new project does not enable by default.
+API_FOR_COMMAND = [
+    (("secrets",), "secretmanager.googleapis.com"),
+    (("iam",), "iam.googleapis.com"),
+    (("projects",), "cloudresourcemanager.googleapis.com"),
+    (("run",), "run.googleapis.com"),
+    (("storage",), "storage.googleapis.com"),
+    (("beta", "monitoring"), "monitoring.googleapis.com"),
+]
+
+
+def load_state():
+    with open(STATE_PATH, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def save_state(state):
+    with open(STATE_PATH, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+
+
+def parse(argv):
+    positional, flags = [], {}
+    for arg in argv:
+        if arg.startswith("--"):
+            name, _, value = arg[2:].partition("=")
+            flags[name] = value
+        else:
+            positional.append(arg)
+    return positional, flags
+
+
+def fail(message, code=1):
+    print(message, file=sys.stderr)
+    sys.exit(code)
+
+
+def injected_failure(state, positional):
+    """Fail a call whose positional args start with a configured prefix,
+    after letting the first `skip` such calls through."""
+    for rule in state.get("fail", []):
+        prefix = rule["argv_prefix"]
+        if positional[: len(prefix)] != prefix:
+            continue
+        if rule.get("skip", 0) > 0:
+            rule["skip"] -= 1
+            continue
+        if rule.get("remaining", 1) > 0:
+            rule["remaining"] = rule.get("remaining", 1) - 1
+            return rule["stderr"]
+    return None
+
+
+def bindings_out(bindings):
+    for role, member in bindings:
+        print(f"{role}\t{member}")
+
+
+def add_binding(bindings, flags):
+    pair = [flags["role"], flags["member"]]
+    if pair not in bindings:
+        bindings.append(pair)
+
+
+def main():
+    argv = sys.argv[1:]
+    positional, flags = parse(argv)
+    entry = {"argv": argv, "stdin": None, "files": {}}
+    if flags.get("data-file") == "-":
+        entry["stdin"] = sys.stdin.read()
+    for name, value in flags.items():
+        if name.endswith("from-file") and value:
+            with open(value, encoding="utf-8") as f:
+                entry["files"][name] = f.read()
+    with open(LOG_PATH, "a", encoding="utf-8") as log:
+        log.write(json.dumps(entry) + "\n")
+
+    state = load_state()
+    project = flags.get("project", "")
+    error = injected_failure(state, positional)
+    if error is not None:
+        save_state(state)
+        fail(error)
+
+    cmd = tuple(positional)
+    head2, head3, head4 = cmd[:2], cmd[:3], cmd[:4]
+
+    # Like the real API, a call to a service the project has not enabled fails.
+    for prefix, api in API_FOR_COMMAND:
+        if cmd[: len(prefix)] == prefix and api not in state["enabled"]:
+            fail(
+                f"ERROR: {api} has not been used in project {project}: SERVICE_DISABLED"
+            )
+
+    if head2 == ("services", "list") and "enabled" in flags:
+        for api in state["enabled"]:
+            print(api)
+    elif head2 == ("services", "enable"):
+        for api in cmd[2:]:
+            if api not in state["enabled"]:
+                state["enabled"].append(api)
+    elif head2 == ("services", "disable") and len(cmd) == 3:
+        api = cmd[2]
+        refusal = state.get("undisableable", {}).get(api)
+        if refusal:
+            fail(refusal)
+        state["enabled"].remove(api)
+    elif head2 == ("projects", "get-iam-policy"):
+        bindings_out(state.setdefault("project_bindings", []))
+    elif head2 == ("projects", "add-iam-policy-binding"):
+        add_binding(state.setdefault("project_bindings", []), flags)
+    elif head3 == ("iam", "service-accounts", "describe"):
+        if cmd[3] not in state.setdefault("service_accounts", []):
+            fail("NOT_FOUND: service account does not exist")
+    elif head3 == ("iam", "service-accounts", "create"):
+        email = f"{cmd[3]}@{project}.iam.gserviceaccount.com"
+        if email in state.setdefault("service_accounts", []):
+            fail("ALREADY_EXISTS: service account exists")
+        state["service_accounts"].append(email)
+    elif head3 == ("storage", "buckets", "list"):
+        for name, bucket in state.setdefault("buckets", {}).items():
+            if bucket["project"] == project:
+                print(name)
+    elif head3 == ("storage", "buckets", "describe"):
+        bucket = state.setdefault("buckets", {}).get(cmd[3].removeprefix("gs://"))
+        if bucket is None:
+            fail("NotFoundException: 404 bucket not found")
+        print(f"{bucket['ubla']}\t{bucket['pap']}")
+    elif head3 == ("storage", "buckets", "create"):
+        if cmd[3].removeprefix("gs://") in state.setdefault("buckets", {}):
+            fail("HTTPError 409: bucket name already taken")
+        state["buckets"][cmd[3].removeprefix("gs://")] = {
+            "project": project,
+            "location": flags.get("location"),
+            "ubla": "True" if "uniform-bucket-level-access" in flags else "False",
+            "pap": "enforced" if "public-access-prevention" in flags else "inherited",
+            "bindings": [],
+        }
+    elif head3 == ("storage", "buckets", "get-iam-policy"):
+        bindings_out(state["buckets"][cmd[3].removeprefix("gs://")]["bindings"])
+    elif head3 == ("storage", "buckets", "add-iam-policy-binding"):
+        add_binding(state["buckets"][cmd[3].removeprefix("gs://")]["bindings"], flags)
+    elif head2 == ("secrets", "list"):
+        for name in state.setdefault("secrets", {}):
+            print(name)
+    elif head2 == ("secrets", "describe"):
+        if cmd[2] not in state.setdefault("secrets", {}):
+            fail("NOT_FOUND: secret does not exist")
+    elif head2 == ("secrets", "create"):
+        if cmd[2] in state.setdefault("secrets", {}):
+            fail("ALREADY_EXISTS: secret exists")
+        data = entry["stdin"]
+        if data is None:
+            with open(flags["data-file"], encoding="utf-8") as f:
+                data = f.read()
+        state.setdefault("secrets", {})[cmd[2]] = {"data": data, "bindings": []}
+    elif head2 == ("secrets", "get-iam-policy"):
+        bindings_out(state["secrets"][cmd[2]]["bindings"])
+    elif head2 == ("secrets", "add-iam-policy-binding"):
+        add_binding(state["secrets"][cmd[2]]["bindings"], flags)
+    elif head2 == ("run", "deploy"):
+        state["deployed"] = state.get("deployed", 0) + 1
+    elif head4 == ("beta", "monitoring", "channels", "list"):
+        for channel in state.setdefault("channels", []):
+            print(f"{channel['name']}\t{channel['displayName']}")
+    elif head4 == ("beta", "monitoring", "channels", "create"):
+        content = json.loads(entry["files"]["channel-content-from-file"])
+        channels = state.setdefault("channels", [])
+        name = f"projects/{project}/notificationChannels/{123 + len(channels)}"
+        channels.append({"name": name, "displayName": content["displayName"]})
+        print(name)
+    elif head4 == ("beta", "monitoring", "policies", "list"):
+        for policy in state.setdefault("policies", []):
+            print(f"{policy['name']}\t{policy['displayName']}")
+    elif head4 == ("beta", "monitoring", "policies", "create"):
+        content = json.loads(entry["files"]["policy-from-file"])
+        policies = state.setdefault("policies", [])
+        name = f"projects/{project}/alertPolicies/{900 + len(policies)}"
+        policies.append({"name": name, "displayName": content["displayName"]})
+    else:
+        fail(f"fake gcloud: unsupported command: {' '.join(argv)}", code=2)
+
+    save_state(state)
+
+
+main()

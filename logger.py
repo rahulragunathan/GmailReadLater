@@ -1,7 +1,7 @@
 """
 Application Logging Module
 
-Provides a custom logging class for the Gmail Read Later application with
+Provides a custom logging class for Gmail Read Later with
 configurable log levels via environment variables.
 
 Features:
@@ -18,7 +18,7 @@ import logging
 
 
 class AppLogger:
-    """Custom logger class for the Gmail Read Later application.
+    """Custom logger class for Gmail Read Later.
 
     Creates logger instances with configurable logging levels set via the
     APP_LOG_LEVEL environment variable. All log output is sent to stdout with

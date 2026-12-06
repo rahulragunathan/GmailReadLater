@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Gmail Read Later App - Start Script
+# Gmail Read Later - Start Script
 #
 # Runs the local dev server against whatever Python environment is active.
 # Create and activate one first — see the Installation section of README.md.
@@ -8,15 +8,7 @@
 set -e
 cd "$(dirname "$0")"
 
-echo "Starting Gmail Read Later App..."
-
-if [ ! -f "credentials.json" ]; then
-    echo ""
-    echo "ERROR: credentials.json not found."
-    echo "Follow the setup instructions in docs/GMAIL_SETUP.md"
-    echo ""
-    exit 1
-fi
+echo "Starting Gmail Read Later..."
 
 if [ ! -f ".env" ]; then
     echo "Creating .env from .env.example..."

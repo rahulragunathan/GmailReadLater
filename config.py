@@ -2,7 +2,7 @@
 Application Configuration Module
 
 This module centralizes all configuration settings and environment variables
-for the Gmail Read Later application. It provides a single source of truth
+for Gmail Read Later. It provides a single source of truth
 for configuration values that are used across multiple modules.
 
 Environment Variables (local `.env`):
@@ -29,7 +29,8 @@ Environment Variables (deployment only — set on Cloud Run, not in `.env`):
     PORT: Listen port (default 5000)
     SECURE_COOKIES: Marks the session cookie Secure (default False)
     CREDENTIALS_FILE: Path to the OAuth client JSON, a Secret Manager mount
-        when deployed (default "credentials.json")
+        when deployed. Unset locally: the app then uses the one
+        client_secret_*.json in the working directory
     TOKEN_FILE: Path to the local token file (default "token.json"); ignored
         when TOKEN_GCS_BUCKET is set
     TOKEN_GCS_BUCKET: Switches token storage from a local file to a GCS
@@ -42,7 +43,7 @@ from dotenv import load_dotenv
 # Released version, shown in the page footer. Bump this when cutting a
 # CHANGELOG release; test_version_matches_newest_changelog_release keeps the
 # two in step.
-__version__ = "1.1.9"
+__version__ = "1.2.0"
 
 # Load environment variables from .env file
 load_dotenv()
@@ -94,7 +95,7 @@ class Config:
     # SECURE_COOKIES: mark session cookies Secure (https-only deployments)
     SECURE_COOKIES = os.getenv("SECURE_COOKIES", "False").lower() == "true"
     # Credential/token locations (Secret Manager mount + GCS on Cloud Run)
-    CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE", "credentials.json")
+    CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE") or None
     TOKEN_FILE = os.getenv("TOKEN_FILE", "token.json")
     TOKEN_GCS_BUCKET = os.getenv("TOKEN_GCS_BUCKET") or None
 
