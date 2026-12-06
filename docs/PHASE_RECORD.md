@@ -17,7 +17,7 @@ and reset to "No phase in flight." by the phase's last commit.
 | PHASE_BRANCH | `feature/personal-mode-migration` |
 | MERGE_METHOD | squash |
 | PR | 6 |
-| Release | 1.2.0 |
+| Release | v1.2.0 |
 
 ## What the phase did
 
