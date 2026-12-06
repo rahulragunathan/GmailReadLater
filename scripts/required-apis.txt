@@ -16,6 +16,8 @@ monitoring.googleapis.com        # the login alert and its email channel
 run.googleapis.com               # Cloud Run
 cloudbuild.googleapis.com        # builds the container from source
 artifactregistry.googleapis.com  # stores the built image
+containerregistry.googleapis.com # turned on by cloudbuild, which depends on it
+pubsub.googleapis.com            # turned on by cloudbuild, which depends on it
 iam.googleapis.com               # the runtime and build service accounts
 iamcredentials.googleapis.com    # service-account tokens
 
