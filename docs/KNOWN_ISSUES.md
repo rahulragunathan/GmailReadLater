@@ -68,68 +68,6 @@ when none is left.
 
 ---
 
-<a id="ki-22"></a>
-
-## KI-22 — The auth gate fails open when `ALLOWED_USER_EMAIL` is missing or blank
-
-**Severity:** Critical
-**Likelihood:** Rare
-**Path:** Unusual Input
-**Area:** Code
-**Where:** [config.py](../config.py) — `ALLOWED_USER_EMAIL = (os.getenv(`, [app.py](../app.py) — `if not Config.ALLOWED_USER_EMAIL:`
-**Source:** in-session code review, 2026-12-02
-
-### What Happens
-
-The gate is opt-in. With no allowed email, every route is public:
-
-```python
-    if not Config.ALLOWED_USER_EMAIL:
-        return None
-```
-
-`Config` turns a missing **or blank** value into `None`:
-
-```python
-    ALLOWED_USER_EMAIL = (os.getenv("ALLOWED_USER_EMAIL") or "").strip() or None
-```
-
-Nothing ties the gate to the other signs of a public deployment. `Config`
-already refuses to start the gate on the debug signing key, but it accepts
-`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES=true` or
-`HOST=0.0.0.0` with no gate at all. The app then serves the owner's mailbox,
-with `gmail.modify` rights, to anyone who has the URL.
-
-### Steps To Reproduce
-
-`predicted, not run`
-
-1. Start the app with `TOKEN_GCS_BUCKET` and `APP_BASE_URL=https://…` set and
-   `ALLOWED_USER_EMAIL` unset, or set to an empty string or a newline.
-2. From a browser with no session, open `/browse/read-later`.
-3. The folder renders. It should redirect to `/authorize`, or the app should
-   refuse to start.
-
-### Example Scenario
-
-A new secret version of `gmail-allowed-email` is created empty by mistake, or
-a redeploy rebuilds `--set-secrets` and drops the `ALLOWED_USER_EMAIL` mapping.
-The service keeps working, so nothing looks wrong. Every request is served
-without sign-in, there is no `login-event` line because nobody signs in, and so
-the login alert never fires.
-
-### Notes For A Fix
-
-Make the gate fail closed. In `Config`, raise when any public-deployment
-signal (`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES`, or a
-`HOST` that is not loopback) is present without `ALLOWED_USER_EMAIL`, the same
-way the secret-key check raises. Keep an explicit opt-out for local testing.
-Do this in the same pass as [KI-15](#ki-15): both are deployment invariants
-that `Config` should enforce, and one test module can cover both.
-`tests/test_cloud_run_config.py` is the natural home.
-
----
-
 <a id="ki-23"></a>
 
 ## KI-23 — Select All includes messages hidden by the sender filter
@@ -651,8 +589,9 @@ Make the invariant explicit where the others already live, in `Config`: require
 `SECURE_COOKIES` whenever `ALLOWED_USER_EMAIL` is set or `APP_BASE_URL` is
 `https://`, and raise the same way the secret-key check does. Keep an explicit
 opt-out for testing the gate locally over HTTP, so the check is enforceable
-rather than something to work around by unsetting the gate. Fix together with
-[KI-22](#ki-22).
+rather than something to work around by unsetting the gate. The KI-22 fix
+(1.2.1) added that kind of check for `ALLOWED_USER_EMAIL`; this one belongs
+beside it in `Config`.
 
 ---
 

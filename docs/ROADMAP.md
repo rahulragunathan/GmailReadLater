@@ -50,7 +50,6 @@ security-related is rated at least High. Both scales and full detail in
 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
-| [KI-22](KNOWN_ISSUES.md#ki-22) | The auth gate fails open when `ALLOWED_USER_EMAIL` is missing or blank | Rare | Critical |
 | [KI-23](KNOWN_ISSUES.md#ki-23) | Select All includes messages hidden by the sender filter | Likely | High |
 | [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | Likely | High |
 | [KI-07](KNOWN_ISSUES.md#ki-07) | Legacy-encoded and attachment-backed bodies render blank | Likely | High |

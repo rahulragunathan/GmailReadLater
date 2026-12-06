@@ -56,8 +56,8 @@ these commands find them:
 The commit email matters most: it names the Google account to phish to reach
 the mailbox. The GCP names and machine details are not sensitive, since IAM
 governs access. The service already accepts traffic from anyone, but
-publishing the domain makes it easy for strangers to find, so fix [KI-22](KNOWN_ISSUES.md#ki-22) before the repository goes
-public, whatever is decided here.
+publishing the domain makes it easy for strangers to find. KI-22 (the gate
+failing open) was fixed in 1.2.1 for that reason.
 
 **What Settles It:** the owner picks one option.
 

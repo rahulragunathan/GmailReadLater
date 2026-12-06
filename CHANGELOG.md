@@ -7,6 +7,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+
+- The auth gate fails closed. The app refuses to start when its settings say
+  it is internet-facing (`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`,
+  `SECURE_COOKIES` or a non-loopback `HOST`) but `ALLOWED_USER_EMAIL` is
+  missing or blank. Before, it served the mailbox to anyone with the URL.
+  `AUTH_GATE_DISABLED=true` runs it ungated on purpose. An empty `HOST` now
+  means loopback. Closes [KI-22](docs/KNOWN_ISSUES.md#ki-22).
+
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 
 ### Added

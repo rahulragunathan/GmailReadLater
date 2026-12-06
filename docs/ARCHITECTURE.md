@@ -139,7 +139,9 @@ Platform Personal mode, so only the project's creator can authorize the app.
   authorized *before* saving a token, so strangers can neither browse nor
   poison the stored token. `/authorize`, `/oauth2callback`, `/logout` and
   static assets are the only ungated paths; `/logout` is a POST and still
-  carries CSRF protection.
+  carries CSRF protection. The gate fails closed: `Config` raises at start-up
+  when a public-deployment setting is present without `ALLOWED_USER_EMAIL`,
+  unless `AUTH_GATE_DISABLED=true`.
 - **Identities**: the service runs as its own service account,
   `gmail-read-later-run`, with no project-wide role. It can read the three
   secrets and use the token bucket (`objectAdmin`, plus `legacyBucketReader`

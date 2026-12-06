@@ -22,6 +22,10 @@ Environment Variables (local `.env`):
 Environment Variables (deployment only — set on Cloud Run, not in `.env`):
     ALLOWED_USER_EMAIL: Enables the app-level auth gate. When set, every
         route requires a session authenticated as this Google account.
+        Required whenever the app looks internet-facing (TOKEN_GCS_BUCKET,
+        an https APP_BASE_URL, SECURE_COOKIES or a non-loopback HOST).
+    AUTH_GATE_DISABLED: Set to "true" to start without the gate despite
+        those signals, e.g. a dev server on a private network (default False)
     APP_BASE_URL: Public base URL. Drives the OAuth redirect URI instead of
         the request host.
     HOST: Bind address for the dev server ("0.0.0.0" in containers;
@@ -89,7 +93,7 @@ class Config:
 
     # Deployment configuration (Cloud Run)
     # HOST: bind address for the dev server ("0.0.0.0" in containers)
-    HOST = os.getenv("HOST", "127.0.0.1")
+    HOST = os.getenv("HOST") or "127.0.0.1"
     # APP_BASE_URL: public https base URL; drives the OAuth redirect URI
     APP_BASE_URL = os.getenv("APP_BASE_URL") or None
     # SECURE_COOKIES: mark session cookies Secure (https-only deployments)
@@ -98,6 +102,30 @@ class Config:
     CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE") or None
     TOKEN_FILE = os.getenv("TOKEN_FILE", "token.json")
     TOKEN_GCS_BUCKET = os.getenv("TOKEN_GCS_BUCKET") or None
+
+    # The gate is opt-in, so a deployment that lost ALLOWED_USER_EMAIL
+    # (an empty secret version, a dropped --set-secrets mapping) would serve
+    # the mailbox to anyone, and the login alert would never fire because
+    # nobody signs in. Refuse to start when anything says the app is
+    # internet-facing but the gate is off. AUTH_GATE_DISABLED is the explicit
+    # opt-out, for a dev server bound to a private network.
+    AUTH_GATE_DISABLED = os.getenv("AUTH_GATE_DISABLED", "False").lower() == "true"
+    _public_signals = [
+        name
+        for name, present in (
+            ("TOKEN_GCS_BUCKET", TOKEN_GCS_BUCKET),
+            ("APP_BASE_URL (https)", (APP_BASE_URL or "").startswith("https://")),
+            ("SECURE_COOKIES", SECURE_COOKIES),
+            ("HOST (not loopback)", HOST not in ("127.0.0.1", "localhost", "::1")),
+        )
+        if present
+    ]
+    if _public_signals and not ALLOWED_USER_EMAIL and not AUTH_GATE_DISABLED:
+        raise ValueError(
+            "ALLOWED_USER_EMAIL is required for a public deployment "
+            f"(found {', '.join(_public_signals)}). Set it to enable the auth "
+            "gate, or set AUTH_GATE_DISABLED=true to run ungated on purpose."
+        )
 
     # Gmail Label Configuration
     MEDIA_ARCHIVE_LABEL = os.getenv("MEDIA_ARCHIVE_LABEL", "Media Archive")

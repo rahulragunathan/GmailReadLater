@@ -222,22 +222,83 @@ class TestGateEmailCaseInsensitivity:
         assert client.get("/").status_code == 200
 
 
+def _import_config(code="import config", **overrides):
+    """Import config in a fresh interpreter with every gate-related variable
+    pinned, so a developer's own .env cannot supply one (load_dotenv never
+    overrides a variable that is already set, even to "")."""
+    env = {
+        **os.environ,
+        "FLASK_SECRET_KEY": "x",
+        "ALLOWED_USER_EMAIL": "",
+        "AUTH_GATE_DISABLED": "",
+        "TOKEN_GCS_BUCKET": "",
+        "APP_BASE_URL": "",
+        "SECURE_COOKIES": "",
+        "HOST": "",
+        **overrides,
+    }
+    return subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    )
+
+
+PUBLIC_DEPLOYMENT_SIGNALS = [
+    {"TOKEN_GCS_BUCKET": "some-bucket"},
+    {"APP_BASE_URL": "https://app.example.com"},
+    {"SECURE_COOKIES": "true"},
+    {"HOST": "0.0.0.0"},
+]
+
+
 class TestDebugKeyInterlock:
     def test_debug_fallback_secret_refused_when_gate_enabled(self):
-        env = {
-            **os.environ,
-            "FLASK_DEBUG": "true",
-            "FLASK_SECRET_KEY": "",
-            "ALLOWED_USER_EMAIL": "owner@example.com",
-        }
-        result = subprocess.run(
-            [sys.executable, "-c", "import config"],
-            env=env,
-            capture_output=True,
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        result = _import_config(
+            FLASK_DEBUG="true",
+            FLASK_SECRET_KEY="",
+            ALLOWED_USER_EMAIL="owner@example.com",
         )
         assert result.returncode != 0
-        assert b"FLASK_SECRET_KEY" in result.stderr
+        assert "FLASK_SECRET_KEY" in result.stderr
+
+
+class TestGateFailsClosed:
+    """KI-22: a deployment that looks public must not start without the
+    auth gate, or it serves the mailbox to anyone with the URL."""
+
+    @pytest.mark.parametrize("signal", PUBLIC_DEPLOYMENT_SIGNALS)
+    @pytest.mark.parametrize("email", ["", "  \n"])
+    def test_public_signal_without_allowed_email_refuses_to_start(self, signal, email):
+        # Fails if Config imports cleanly with this signal and a blank email.
+        result = _import_config(ALLOWED_USER_EMAIL=email, **signal)
+        assert result.returncode != 0
+        assert "ALLOWED_USER_EMAIL" in result.stderr
+
+    @pytest.mark.parametrize("signal", PUBLIC_DEPLOYMENT_SIGNALS)
+    def test_public_signal_with_allowed_email_starts(self, signal):
+        # Fails if the check fires even when the gate is configured.
+        result = _import_config(ALLOWED_USER_EMAIL="owner@example.com", **signal)
+        assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1"])
+    def test_loopback_host_is_not_a_public_signal(self, host):
+        # Fails if a loopback bind address is treated as internet-facing.
+        result = _import_config(HOST=host)
+        assert result.returncode == 0, result.stderr
+
+    def test_http_base_url_is_not_a_public_signal(self):
+        # Fails if a plain-http base URL (local or tailnet) is refused.
+        result = _import_config(APP_BASE_URL="http://192.0.2.10:5000")
+        assert result.returncode == 0, result.stderr
+
+    def test_explicit_opt_out_allows_ungated_start(self):
+        # Fails if there is no way to run ungated on a non-loopback host,
+        # such as a dev server reachable only on a private network.
+        result = _import_config(HOST="0.0.0.0", AUTH_GATE_DISABLED="true")
+        assert result.returncode == 0, result.stderr
 
 
 class TestAllowedEmailParsing:
@@ -245,21 +306,9 @@ class TestAllowedEmailParsing:
         """A trailing newline is easy to introduce when the email is sourced
         from a Secret Manager secret; without stripping it would silently
         lock the owner out (the gate compare would never match)."""
-        env = {
-            **os.environ,
-            "FLASK_SECRET_KEY": "x",
-            "ALLOWED_USER_EMAIL": "  owner@example.com\n",
-        }
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                "import config; print(repr(config.Config.ALLOWED_USER_EMAIL))",
-            ],
-            env=env,
-            capture_output=True,
-            text=True,
-            cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        result = _import_config(
+            "import config; print(repr(config.Config.ALLOWED_USER_EMAIL))",
+            ALLOWED_USER_EMAIL="  owner@example.com\n",
         )
         assert result.returncode == 0, result.stderr
         assert result.stdout.strip() == "'owner@example.com'"
