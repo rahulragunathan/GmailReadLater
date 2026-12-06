@@ -517,12 +517,15 @@ POLICY_NAME = "Gmail Read Later — Login Event"
 
 
 def test_gcloudignore_excludes_secrets():
-    # Fails if a source deploy could upload a credential.
+    # Fails if a source deploy could upload a credential, or the git history
+    # (an explicit .gcloudignore drops gcloud's default .git rule).
     path = ROOT / ".gcloudignore"
     assert path.is_file()
     lines = path.read_text().splitlines()
     for pattern in [
         "#!include:.gitignore",
+        ".git",
+        ".gcloudignore",
         "client_secret_*.json",
         "token*.json",
         "credentials*",
