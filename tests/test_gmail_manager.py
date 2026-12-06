@@ -121,6 +121,30 @@ class TestRateLimit403:
         messages = manager.get_label_messages("Media Archive")
         assert [m["id"] for m in messages] == ["m1"]
 
+    def test_rate_limit_403_with_error_info_details_is_retried(
+        self, manager_factory, no_retry_sleep
+    ):
+        # Fails if only the `errors` list is read. When a body also carries a
+        # google.rpc `details` list, googleapiclient keeps that one instead,
+        # and its reason is RATE_LIMIT_EXCEEDED.
+        body = gmail_403("rateLimitExceeded")
+        body["error"]["details"] = [
+            {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                "reason": "RATE_LIMIT_EXCEEDED",
+                "domain": "googleapis.com",
+            }
+        ]
+        manager = manager_factory(
+            [
+                (200, LABELS_RESPONSE),
+                (403, body),
+                (200, {"messages": [{"id": "m1"}]}),
+            ]
+        )
+        messages = manager.get_label_messages("Media Archive")
+        assert [m["id"] for m in messages] == ["m1"]
+
     def test_permission_403_is_not_retried(self, manager_factory, no_retry_sleep):
         manager = manager_factory(
             [

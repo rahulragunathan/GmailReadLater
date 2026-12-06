@@ -63,9 +63,10 @@ cached and repeats on every page load and every scroll fetch — see
 - Whole-batch transport failures (429/5xx/network) retry with exponential
   backoff via `@retry_with_backoff()`.
 - One rule, `is_transient_http_error()`, decides what both paths retry: 5xx,
-  429, and a 403 whose reason is `rateLimitExceeded` or
-  `userRateLimitExceeded`. Gmail reports an exhausted per-user quota that
-  way, not as a 429. Any other 403 fails at once.
+  429, and a 403 whose reason is in `RATE_LIMIT_REASONS`
+  (`rateLimitExceeded`, `userRateLimitExceeded`, or the google.rpc
+  `RATE_LIMIT_EXCEEDED`). Gmail reports an exhausted per-user quota that way,
+  not as a 429. Any other 403 fails at once.
 - Bulk label changes (mark read/unread, add/remove label) use Gmail's
   native `batchModify` — one API call for up to 1000 message IDs.
 - Bulk trash sends individual `trash()` calls through the batch endpoint

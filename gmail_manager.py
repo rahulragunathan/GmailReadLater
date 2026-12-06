@@ -141,10 +141,14 @@ BATCH_CHUNK_SIZE = 10
 # request may still have been applied.
 DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404})
 # Gmail reports an exhausted per-user quota as a 403 with one of these
-# reasons, not as a 429. Google's guidance is to back off and retry it.
+# reasons, not as a 429. Google's guidance is to back off and retry it. The
+# first two come in the `errors` list; RATE_LIMIT_EXCEEDED is the google.rpc
+# ErrorInfo reason, which googleapiclient keeps instead when `details` is sent.
 # Gmail applies nothing on a rate-limited request, so retrying a write is safe,
 # and 403 stays in DEFINITIVE_REJECTION_STATUSES for cache eviction.
-RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+RATE_LIMIT_REASONS = frozenset(
+    {"rateLimitExceeded", "userRateLimitExceeded", "RATE_LIMIT_EXCEEDED"}
+)
 
 
 def is_rate_limit_error(error: HttpError) -> bool:
