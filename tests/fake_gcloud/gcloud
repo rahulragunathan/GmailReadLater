@@ -27,6 +27,8 @@ API_FOR_COMMAND = [
     (("iam",), "iam.googleapis.com"),
     (("projects",), "cloudresourcemanager.googleapis.com"),
     (("run",), "run.googleapis.com"),
+    (("storage",), "storage.googleapis.com"),
+    (("beta", "monitoring"), "monitoring.googleapis.com"),
 ]
 
 
@@ -57,10 +59,16 @@ def fail(message, code=1):
 
 
 def injected_failure(state, positional):
-    """Fail a call whose positional args start with a configured prefix."""
+    """Fail a call whose positional args start with a configured prefix,
+    after letting the first `skip` such calls through."""
     for rule in state.get("fail", []):
         prefix = rule["argv_prefix"]
-        if positional[: len(prefix)] == prefix and rule.get("remaining", 1) > 0:
+        if positional[: len(prefix)] != prefix:
+            continue
+        if rule.get("skip", 0) > 0:
+            rule["skip"] -= 1
+            continue
+        if rule.get("remaining", 1) > 0:
             rule["remaining"] = rule.get("remaining", 1) - 1
             return rule["stderr"]
     return None

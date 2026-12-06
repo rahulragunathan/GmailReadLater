@@ -35,7 +35,7 @@ the same kind.
 ## UNK-09 — How should personal identifiers be removed before the repository goes public?
 
 **Kind:** Decision · **Security**
-**Where:** [AGENTS.md](../AGENTS.md) — `This is a public repository`, [gmail_auth.py](../gmail_auth.py) — `or "http://100.94.123.45:5000/oauth2callback")`
+**Where:** [AGENTS.md](../AGENTS.md) — `This is a public repository`, [gmail_auth.py](../gmail_auth.py) — `def get_authorization_url(`
 **Source:** handoff from a cloud session, 2026-12-04
 
 The repository is private, but `AGENTS.md` calls it public, and the owner
@@ -55,8 +55,8 @@ these commands find them:
 
 The commit email matters most: it names the Google account to phish to reach
 the mailbox. The GCP names and machine details are not sensitive, since IAM
-governs access. Publishing the domain also makes the auth gate reachable by
-strangers, so fix [KI-22](KNOWN_ISSUES.md#ki-22) before the repository goes
+governs access. The service already accepts traffic from anyone, but
+publishing the domain makes it easy for strangers to find, so fix [KI-22](KNOWN_ISSUES.md#ki-22) before the repository goes
 public, whatever is decided here.
 
 **What Settles It:** the owner picks one option.

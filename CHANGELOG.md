@@ -20,8 +20,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   place, and `--dry-run` prints every change without making it. Settings
   come from a git-ignored `deploy.env`, read as data; `deploy.env.example`
   is the template.
-- `.gcloudignore`, which names every credential pattern, so a source deploy
-  cannot upload one.
+- `.gcloudignore`, which names the credential and settings files by their
+  default names, with backups and variants, so a source deploy does not
+  upload them. `.gitignore` and `.dockerignore` now exclude the same
+  variants (`.env.*`, `deploy.env.*`, `token*.json`).
 - Roadmap entries from the 2026-12-04 handoff:
   [UNK-09](docs/OPEN_QUESTIONS.md#unk-09) (personal identifiers before the
   repository goes public), [KI-28](docs/KNOWN_ISSUES.md#ki-28) (Dependabot
@@ -42,16 +44,17 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unset. `start_app.sh` no longer checks for `credentials.json`.
 - The project drops the "App" suffix: "Gmail Read Later" in docs, docstrings
   and the diagram, `gmail-read-later` in `package.json`, and the
-  `GmailReadLater` repository name in links. Closes
-  [ENH-07](docs/ENHANCEMENTS.md#enh-07).
+  `GmailReadLater` repository name in links. Closes ENH-07.
 - `docs/GMAIL_SETUP.md` describes Personal-mode set-up, and the README gains
   a "Deploy to Cloud Run" section. `docs/architecture.png` is re-rendered.
 - Error pages and API errors now say what failed. An exhausted Gmail quota
   shows "Rate limit quota exceeded. Wait a minute and try again." Other
   messages say that Gmail is not responding, that Gmail cannot be reached, or
   that Gmail refused the request, with its HTTP status. Gmail's own error text
-  is still never shown. A dropped connection now gets its own message instead
-  of the generic 500, which closes the transport half of
+  is still never shown. A dropped connection, a DNS failure or a failed
+  token refresh now gets its own message instead of the generic 500, on
+  pages and API routes alike and also while the app first connects to Gmail.
+  This closes the transport half of
   [KI-17](docs/KNOWN_ISSUES.md#ki-17).
 
 ### Removed

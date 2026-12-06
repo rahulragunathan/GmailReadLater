@@ -12,7 +12,11 @@ env/
 
 # Environment variables and secrets
 .env
+.env.*
+!.env.example
 deploy.env
+deploy.env.*
+!deploy.env.example
 *.json
 !package.json
 !package-lock.json

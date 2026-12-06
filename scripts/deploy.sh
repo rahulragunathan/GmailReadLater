@@ -49,20 +49,28 @@ ALLOWED_KEYS=" GCP_PROJECT_ID GCP_REGION SERVICE_NAME TOKEN_BUCKET ALLOWED_USER_
 # deploy.env is read as data, never sourced, so a value can't run a command.
 # A value from the environment wins over the file.
 load_deploy_env() {
-  local file="$ROOT/deploy.env" line key value
+  local file="$ROOT/deploy.env" line key value n=0
   [ -f "$file" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    # Taken verbatim, a CRLF line ending would reach --project=.
+    case "$line" in *$'\r'*)
+      die "deploy.env line $n: holds a carriage return; save the file with LF endings" ;;
+    esac
     case "$line" in '' | '#'*) continue ;; esac
-    case "$line" in *=*) ;; *) die "deploy.env: not KEY=VALUE: $line" ;; esac
+    # The line itself is never printed: it may hold the owner's email.
+    case "$line" in *=*) ;; *) die "deploy.env line $n: not KEY=VALUE" ;; esac
     key="${line%%=*}"
     value="${line#*=}"
+    case "$key" in
+      '' | *[!A-Z_]*) die "deploy.env line $n: unknown key" ;;
+    esac
     case "$ALLOWED_KEYS" in *" $key "*) ;; *) die "deploy.env: unknown key $key" ;; esac
     case "$value" in *'$'* | *'`'* | *';'* | *'('* | *')'*)
       die "deploy.env: $key holds shell syntax; write the plain value" ;;
     esac
-    # Taken verbatim, quotes or a CRLF line ending would reach --project=.
-    case "$value" in *'"'* | *"'"* | *$'\r'*)
-      die "deploy.env: $key holds quotes or a carriage return; write the plain value" ;;
+    case "$value" in *'"'* | *"'"*)
+      die "deploy.env: $key holds quotes; write the plain value" ;;
     esac
     if [ -z "${!key+set}" ]; then
       printf -v "$key" '%s' "$value"
@@ -82,10 +90,22 @@ EMAIL_RE='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
 if [ -n "${ALLOWED_USER_EMAIL+set}" ] && ! [[ $ALLOWED_USER_EMAIL =~ $EMAIL_RE ]]; then
   die "ALLOWED_USER_EMAIL is blank or not an email address"
 fi
-case "${APP_BASE_URL:-}" in
-  https://*) APP_BASE_URL="${APP_BASE_URL%/}" ;;
-  *) die "APP_BASE_URL must be the app's https:// address, such as https://readlater.example.com" ;;
-esac
+# Each name must match Google's own rules. That also keeps a comma out of
+# --set-env-vars, sed syntax out of the alert template, and a leading "-"
+# out of gcloud's flags.
+require_format() {
+  [[ ${!1:-} =~ $2 ]] || die "$1 is not valid: $3"
+}
+require_format GCP_PROJECT_ID '^[a-z][a-z0-9-]{4,28}[a-z0-9]$' \
+  "6-30 lowercase letters, digits or hyphens"
+require_format GCP_REGION '^[a-z]+-[a-z]+[0-9]+$' "a region such as us-central1"
+require_format SERVICE_NAME '^[a-z]([a-z0-9-]{0,47}[a-z0-9])?$' \
+  "lowercase letters, digits or hyphens, starting with a letter"
+require_format TOKEN_BUCKET '^[a-z0-9][a-z0-9_.-]{1,61}[a-z0-9]$' \
+  "a bucket name: lowercase letters, digits, - _ or ."
+require_format APP_BASE_URL '^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$' \
+  "the app's https:// origin with no path, such as https://readlater.example.com"
+APP_BASE_URL="${APP_BASE_URL%/}"
 
 # --- gcloud helpers ----------------------------------------------------------
 
@@ -124,13 +144,13 @@ contains() {
 # --- Google APIs -------------------------------------------------------------
 
 # One allowlist entry: drop an inline comment and all whitespace. Sets
-# API_NAME, empty for a blank or comment-only entry.
+# API_NAME, empty for a blank or comment-only entry. A name must look like a
+# hostname, so nothing can reach `services enable` as a flag.
+API_RE='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
 normalize_api() {
   API_NAME="${1%%#*}"
   API_NAME="${API_NAME//[[:space:]]/}"
-  case "$API_NAME" in
-    *[!a-z0-9.-]*) die "not an API name: $1" ;;
-  esac
+  [ -z "$API_NAME" ] || [[ $API_NAME =~ $API_RE ]] || die "not an API name: $1"
 }
 
 KEEP_APIS=()
@@ -147,11 +167,14 @@ done
 
 # Fills ENABLED with the project's enabled APIs.
 read_enabled_apis() {
-  local api
+  local api list
   ENABLED=()
+  # Read whole first: a failure inside < <(...) would be lost, and an empty
+  # list would look like a project with nothing enabled.
+  list="$(g services list --enabled --format="value(config.name)")"
   while IFS= read -r api; do
     [ -n "$api" ] && ENABLED+=("$api")
-  done < <(g services list --enabled --format="value(config.name)")
+  done <<<"$list"
 }
 
 # The required APIs this run had to enable. A dry run has not enabled them,
@@ -290,11 +313,13 @@ ensure_service_account() {
 }
 
 ensure_bucket() {
-  local hardening ours
-  # Read the list whole first: `| grep -q` stops early, the producer dies of
-  # SIGPIPE, and pipefail would report a bucket we own as missing.
-  ours="$(g storage buckets list --format="value(name)")"
-  if grep -qxF "$TOKEN_BUCKET" <<<"$ours"; then
+  local hardening ours=""
+  if api_ready storage; then
+    # Read the list whole first: `| grep -q` stops early, the producer dies
+    # of SIGPIPE, and pipefail would report a bucket we own as missing.
+    ours="$(g storage buckets list --format="value(name)")"
+  fi
+  if grep -qxF -- "$TOKEN_BUCKET" <<<"$ours"; then
     hardening="$(g storage buckets describe "gs://$TOKEN_BUCKET" \
       --format="value(uniform_bucket_level_access,public_access_prevention)")"
     case "$hardening" in
@@ -307,7 +332,7 @@ ensure_bucket() {
     esac
     return 0
   fi
-  if exists storage buckets describe "gs://$TOKEN_BUCKET"; then
+  if api_ready storage && exists storage buckets describe "gs://$TOKEN_BUCKET"; then
     die "bucket $TOKEN_BUCKET belongs to another project; set TOKEN_BUCKET"
   fi
   echo "==> Creating token bucket $TOKEN_BUCKET"
@@ -334,7 +359,7 @@ flask_key() {
 # A value reaches gcloud on stdin or as a file path, never as an argument,
 # and a dry run never runs the command.
 create_secret() {
-  local name="$1" args
+  local name="$1" args value
   shift
   args=(secrets create "$name" --replication-policy=automatic)
   echo "==> Creating secret $name"
@@ -345,7 +370,11 @@ create_secret() {
   trace "${args[@]}" --data-file=-
   NEW+=("$name")
   $DRY_RUN && return 0
-  "$@" | g "${args[@]}" --data-file=-
+  # Made first, not piped: in a pipe gcloud would still run when the command
+  # fails, and store an empty secret that later runs never replace.
+  value="$("$@")"
+  [ -n "$value" ] || die "could not make the value for secret $name"
+  printf '%s' "$value" | g "${args[@]}" --data-file=-
 }
 
 ensure_secrets() {
@@ -432,8 +461,11 @@ POLICY_NAME="Gmail Read Later — Login Event"
 # that name, nothing if there is none, and stops the run if there are more.
 find_one() {
   local kind="$1" display="$2" list
-  # Read first, so a gcloud error is not reported as a duplicate name.
-  list="$(g beta monitoring "$kind" list --format="value(name,displayName)")"
+  # Read first, so a gcloud error is not reported as a duplicate name. This
+  # runs in a command substitution, where bash turns set -e off, so a failed
+  # read must return by hand or it would look like "none found".
+  list="$(g beta monitoring "$kind" list --format="value(name,displayName)")" ||
+    exit 1
   awk -F'\t' -v d="$display" '$2 == d { n++; name = $1 }
     END { if (n > 1) exit 3; if (n) print name }' <<<"$list" ||
     die "several monitoring $kind are named \"$display\"; delete the extras"
@@ -442,11 +474,13 @@ find_one() {
 # The channel's email and the rendered policy go in a private folder that
 # the EXIT trap removes.
 ensure_alert() {
-  local channel policy
-  policy="$(find_one policies "$POLICY_NAME")"
-  [ -z "$policy" ] || return 0
+  local channel="" policy=""
+  if api_ready monitoring; then
+    policy="$(find_one policies "$POLICY_NAME")"
+    [ -z "$policy" ] || return 0
+    channel="$(find_one channels "$CHANNEL_NAME")"
+  fi
   WORKDIR="$(mktemp -d)"
-  channel="$(find_one channels "$CHANNEL_NAME")"
   if [ -z "$channel" ]; then
     require_email "the alert channel"
     printf '{"type": "email", "displayName": "%s", "labels": {"email_address": "%s"}}\n' \

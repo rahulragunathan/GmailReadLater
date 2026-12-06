@@ -1,9 +1,10 @@
 # Secrets — never bake into the image (mounted/env at runtime)
 credentials*
 client_secret_*.json
-deploy.env
-token.json
-.env
+deploy.env*
+token*.json
+*.old-project.json
+.env*
 
 # Development
 .venv/

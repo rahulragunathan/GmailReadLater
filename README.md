@@ -217,8 +217,8 @@ writes are the ones `static/manifest.json` declares.
 `scripts/deploy.sh` builds the whole deployment and is safe to re-run: each
 step reads what the project already has and changes only what is missing.
 One run enables the needed Google APIs and turns off the rest. It creates the
-runtime and build service accounts, the token bucket, the secrets and the
-login alert, then deploys the service. How the pieces fit together is in
+runtime and build service accounts, the token bucket and the secrets,
+deploys the service, then creates the login alert. How the pieces fit together is in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment).
 
 ### You need
@@ -244,29 +244,36 @@ others. An API Google refuses to turn off, because another API depends on
 it, is reported as skipped.
 
 Then point your domain at the service. The first time, add the DNS record
-the command prints (a `CNAME` to `ghs.googlehosted.com.`); moving the domain
-from another project needs `--force-override`:
+the command prints (a `CNAME` to `ghs.googlehosted.com.`). Use your
+`SERVICE_NAME` and `GCP_REGION` if you changed them from the defaults:
 
 ```bash
 gcloud beta run domain-mappings create --service=gmail-read-later \
     --domain=readlater.<your-domain> --region=us-central1 --project=<project-id>
 ```
 
-The login alert is defined in `scripts/login-alert.json`. It emails you at
-most once every five minutes, and each alert closes itself after an hour,
+To move a domain that is mapped in another project, add `--force-override`
+to the same command. The DNS record stays as it is.
+
+The login alert is defined in `scripts/login-alert.json`. Every sign-in
+logs a `login-event` line, but the alert emails you at most once every five
+minutes, and each alert closes itself after an hour,
 because a sign-in is an event, not a condition that clears.
 
 ### Check the deployment
 
 1. Open `https://readlater.<your-domain>` on your phone, sign in, and browse a
    folder.
-2. `curl -i https://readlater.<your-domain>/api/...` without a session returns
-   401.
-3. Force a new revision (re-run the script, or update any env var) and reload
-   the app: no new sign-in, because the session cookie and the stored token
+2. `curl -i https://readlater.<your-domain>/api/message/x/status` without a
+   session returns 401.
+3. Force a new revision (update any env var; a re-run of the script with no
+   change may reuse the current one), check that
+   `gcloud run services describe` names the new revision as serving, and
+   reload the app: no new sign-in, because the session cookie and the stored token
    both survive.
-4. Within a few minutes of the sign-in, the login alert email arrives. If it
-   does not, check the notification channel is verified.
+4. Within a few minutes of the sign-in, the login alert email arrives. A
+   second sign-in within five minutes sends no second email. If none
+   arrives, check the notification channel is verified.
 
 ### Redeploy
 
@@ -281,9 +288,12 @@ sign-in:
 
 1. Download the new `client_secret_*.json` and delete the old file.
 2. `gcloud secrets versions add gmail-oauth-client --data-file=<new file> --project=<project-id>`
-3. Re-run `scripts/deploy.sh`.
-4. `gcloud storage rm gs://<project-id>-token/token.json --project=<project-id>`,
-   then sign in again.
+3. `gcloud storage rm gs://<project-id>-token/token.json --project=<project-id>`.
+   Do this before the redeploy: a running instance keeps the old credentials
+   in memory until it stops.
+4. Re-run `scripts/deploy.sh`, which starts a fresh revision, then sign in
+   again. The app must send you to Google's consent screen; if it does not,
+   an old instance is still serving.
 
 ## Project structure
 
@@ -320,7 +330,7 @@ GmailReadLater/
 ├── tests/                 # pytest suite (Gmail API faked at the HTTP boundary)
 │   └── js/                # vitest suite (jsdom)
 ├── CHANGELOG.md           # Release history
-└── docs/                  # Architecture, roadmap, setup and deployment guides
+└── docs/                  # Architecture, roadmap, setup and UI mockups
 ```
 
 The `client_secret_*.json` file and `token.json` come from you and from the

@@ -748,6 +748,12 @@ any anonymous caller can read it. And no status code is returned, so Flask
 sends 200: monitoring records a successful request for a service that cannot
 authenticate anyone.
 
+With `CREDENTIALS_FILE` unset, as in local development, the app looks for a
+single `client_secret_*.json` instead. When it finds several, the error names
+each file, and Google's download names carry the OAuth client ID and the
+project number. Cloud Run sets `CREDENTIALS_FILE`, so the deployed app shows
+only the mount path.
+
 ### Steps To Reproduce
 
 `predicted, not run`
@@ -820,9 +826,8 @@ been red for weeks.
 ### Notes For A Fix
 
 - Raise `vitest` and `jsdom` in `package.json` as far as needed to pull the
-  patched versions, regenerate `package-lock.json` with `npm install
-  --package-lock-only` (not a bare `npm install`, which would replace the
-  symlinked `node_modules`), then run `npm test` and `pytest`.
+  patched versions, run `npm install` so both `package-lock.json` and the
+  installed packages move to them, then run `npm test` and `pytest`.
 - It lands as its own patch release, with `__version__` bumped in
   `config.py` and a CHANGELOG section in the same commit.
 - Turning on Dependabot security updates ([ENH-10](ENHANCEMENTS.md#enh-10))

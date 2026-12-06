@@ -8,5 +8,7 @@ client_secret_*.json
 token*.json
 credentials*
 deploy.env
+deploy.env.*
 .env
+.env.*
 *.old-project.json

@@ -145,6 +145,7 @@ def deploy(tmp_path):
         )
 
     run.repo = repo
+    run.path = path
     return run
 
 
@@ -201,7 +202,7 @@ def test_deploy_env_refuses_quotes_and_carriage_returns(deploy, value):
         deploy_env=f"GCP_PROJECT_ID={value}\n",
     )
     assert result.code != 0
-    assert "plain value" in result.output
+    assert "plain value" in result.output or "LF endings" in result.output
     assert result.calls == []
 
 
@@ -213,6 +214,60 @@ def test_env_wins_over_deploy_env(deploy):
     assert result.code == 0, result.output
     assert result.calls
     assert "--project=test-proj" in result.argvs()[0]
+
+
+@pytest.mark.parametrize(
+    "deploy_env, message",
+    [
+        ("GCP_PROJECT_ID GCP_REGION=foo\n", "unknown key"),
+        ("\r\nGCP_PROJECT_ID=test-proj\n", "carriage return"),
+    ],
+    ids=["two-keys", "crlf-blank-line"],
+)
+def test_deploy_env_malformed_keys_are_named(deploy, deploy_env, message):
+    # Fails if a key holding a space reaches ${!key} and bash dies with its
+    # own error, or if a CRLF blank line is reported as "not KEY=VALUE".
+    result = deploy(empty_state(), env={"GCP_PROJECT_ID": None}, deploy_env=deploy_env)
+    assert result.code != 0
+    assert message in result.output
+    assert "indirect expansion" not in result.output
+    assert result.calls == []
+
+
+def test_malformed_deploy_env_line_is_not_echoed(deploy):
+    # Fails if a line that is not KEY=VALUE is printed in the error: a stray
+    # email address on its own line would reach the terminal.
+    result = deploy(empty_state(), deploy_env=f"{EMAIL}\n")
+    assert result.code != 0
+    assert "line 1" in result.output
+    assert EMAIL not in result.output
+    assert result.calls == []
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("APP_BASE_URL", "https://read.example.test,SECURE_COOKIES=false"),
+        ("APP_BASE_URL", "https://"),
+        ("APP_BASE_URL", "https://read.example.test/path"),
+        ("APP_BASE_URL", "https://user@read.example.test"),
+        ("GCP_PROJECT_ID", "Bad_Project"),
+        ("SERVICE_NAME", "gmail&read"),
+        ("SERVICE_NAME", "-x"),
+        ("TOKEN_BUCKET", "a,b"),
+        ("TOKEN_BUCKET", "-bucket"),
+        ("GCP_REGION", "us central1"),
+        ("EXTRA_KEEP_APIS", "--async"),
+    ],
+)
+def test_malformed_settings_stop_the_run(deploy, name, value):
+    # Fails if a setting that could split --set-env-vars on a comma, inject
+    # into the sed that renders the alert policy, or pass as a gcloud flag
+    # reaches any gcloud call.
+    result = deploy(empty_state(), args=["--yes"], env={name: value})
+    assert result.code != 0
+    assert name in result.output or "API name" in result.output
+    assert result.calls == []
 
 
 def test_unknown_deploy_env_key_fails(deploy):
@@ -295,10 +350,80 @@ def test_other_disable_error_fails(deploy):
 
 
 def test_disable_needs_confirmation(deploy):
-    # Fails if APIs are disabled without the owner saying yes.
+    # Fails if APIs are disabled without the owner saying yes, or if saying
+    # no stops the rest of the deploy.
     result = deploy(empty_state(), stdin="n\n")
+    assert result.code == 0, result.output
     assert result.calls_starting("services", "disable") == []
     assert "bigquery.googleapis.com" in result.output
+    assert len(result.calls_starting("run", "deploy")) == 1
+
+
+def test_disable_proceeds_on_yes(deploy):
+    # Fails if answering y at the prompt does not disable the unlisted APIs.
+    result = deploy(empty_state(), stdin="y\n")
+    assert result.code == 0, result.output
+    assert "bigquery.googleapis.com" not in result.state["enabled"]
+
+
+@pytest.mark.parametrize("skip", [0, 1], ids=["first-read", "cleanup-read"])
+def test_failed_api_list_stops_the_run(deploy, skip):
+    # Fails if a failed `services list` is read as "no APIs enabled": the
+    # first read would then try to enable every API, and the read inside the
+    # cleanup loop would end it early with the APIs still on, exit 0.
+    state = empty_state()
+    state["fail"] = [
+        {
+            "argv_prefix": ["services", "list"],
+            "skip": skip,
+            "stderr": "ERROR: PERMISSION_DENIED",
+        }
+    ]
+    result = deploy(state, args=["--yes"])
+    assert result.code != 0
+    assert result.calls_starting("run", "deploy") == []
+    if skip == 0:
+        assert result.calls_starting("services", "enable") == []
+
+
+def test_failed_monitoring_list_stops_the_run(deploy):
+    # Fails if a failed policy list is read as "no policy", which creates a
+    # second login alert next to the existing one.
+    state = empty_state()
+    state["fail"] = [
+        {
+            "argv_prefix": ["beta", "monitoring", "policies", "list"],
+            "stderr": "ERROR: PERMISSION_DENIED",
+        }
+    ]
+    result = deploy(state, args=["--yes"])
+    assert result.code != 0
+    assert result.calls_starting("beta", "monitoring", "policies", "create") == []
+
+
+def test_failed_key_generation_creates_no_secret(deploy, tmp_path):
+    # Fails if the Flask key is piped straight into gcloud: when openssl
+    # fails, gcloud still runs and stores an empty secret that later runs
+    # keep, because they never replace an existing secret.
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    openssl = stub / "openssl"
+    openssl.write_text("#!/bin/sh\nexit 1\n")
+    openssl.chmod(0o755)
+    result = deploy(
+        empty_state(), args=["--yes"], env={"PATH": f"{stub}{os.pathsep}{deploy.path}"}
+    )
+    assert result.code != 0
+    assert "gmail-flask-secret" not in result.state.get("secrets", {})
+
+
+def test_dry_run_on_bare_project(deploy):
+    # Fails if a dry run reads from Storage or Monitoring before the run
+    # would have enabled them, which real gcloud refuses.
+    result = deploy({"enabled": ["serviceusage.googleapis.com"]}, args=["--dry-run"])
+    assert result.code == 0, result.output
+    assert "would run: gcloud storage buckets create" in result.output
+    assert "would run: gcloud beta monitoring policies create" in result.output
 
 
 def test_extra_keep_apis_are_kept(deploy):
@@ -565,17 +690,55 @@ def test_gcloudignore_excludes_secrets():
         "credentials*",
         "deploy.env",
         ".env",
+        "deploy.env.*",
+        ".env.*",
         "*.old-project.json",
     ]:
         assert pattern in lines, pattern
 
 
-def test_alert_template_is_tracked():
-    # Fails if *.json in .gitignore swallows the alert policy template.
-    proc = subprocess.run(
-        ["git", "check-ignore", "-q", "scripts/login-alert.json"], cwd=ROOT
-    )
-    assert proc.returncode == 1
+def git_ignores(tmp_path, path):
+    """Whether the repo's .gitignore ignores `path`, judged in a scratch repo,
+    so the answer does not depend on what this checkout tracks."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    repo = tmp_path / "ignore-check"
+    repo.mkdir(exist_ok=True)
+    shutil.copy(ROOT / ".gitignore", repo / ".gitignore")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    proc = subprocess.run(["git", "check-ignore", "-q", "--no-index", path], cwd=repo)
+    assert proc.returncode in (0, 1)
+    return proc.returncode == 0
+
+
+def test_alert_template_is_tracked(tmp_path):
+    # Fails if *.json in .gitignore swallows the alert policy template. A
+    # check in this checkout would pass anyway, because git never reports a
+    # tracked file as ignored.
+    assert not git_ignores(tmp_path, "scripts/login-alert.json")
+
+
+@pytest.mark.parametrize(
+    "path, ignored",
+    [
+        ("deploy.env.bak", True),
+        (".env.local", True),
+        ("deploy.env.example", False),
+        (".env.example", False),
+    ],
+)
+def test_env_file_variants_are_ignored(tmp_path, path, ignored):
+    # Fails if a backup or variant of a settings file can be committed, or if
+    # the committed examples are ignored.
+    assert git_ignores(tmp_path, path) == ignored
+
+
+def test_dockerignore_excludes_secret_variants():
+    # Fails if the image's build context can take a token backup or a
+    # settings-file variant that .gcloudignore already excludes.
+    lines = (ROOT / ".dockerignore").read_text().splitlines()
+    for pattern in ["token*.json", "*.old-project.json", "deploy.env*", ".env*"]:
+        assert pattern in lines, pattern
 
 
 def test_deploy_flags(deploy):
