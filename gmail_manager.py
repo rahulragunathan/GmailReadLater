@@ -32,7 +32,7 @@ Features:
         - Multi-level caching (labels, messages, summaries)
         - Configurable TTL for cache entries
         - Automatic retry with exponential backoff
-        - Rate limit handling (HTTP 429)
+        - Rate limit handling (HTTP 429, and Gmail's rate-limit 403)
 
     Security:
         - HTML sanitization using bleach library
@@ -140,6 +140,22 @@ BATCH_CHUNK_SIZE = 10
 # has to evict the shared label counts. 408 is deliberately absent: a timed-out
 # request may still have been applied.
 DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404})
+# Gmail reports an exhausted per-user quota as a 403 with one of these
+# reasons, not as a 429. Google's guidance is to back off and retry it.
+# Gmail applies nothing on a rate-limited request, so retrying a write is safe,
+# and 403 stays in DEFINITIVE_REJECTION_STATUSES for cache eviction.
+RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
+
+
+def is_transient_http_error(error: HttpError) -> bool:
+    """True for HTTP errors worth retrying: 5xx, 429, or a rate-limit 403."""
+    status = error.resp.status
+    if status >= 500 or status == 429:
+        return True
+    details = error.error_details if isinstance(error.error_details, list) else []
+    return status == 403 and any(
+        isinstance(d, dict) and d.get("reason") in RATE_LIMIT_REASONS for d in details
+    )
 
 
 # HTML sanitization configuration for email content
@@ -606,10 +622,10 @@ def retry_with_backoff(
     Retryable Errors:
         - Network errors: SSLError, socket.timeout, ConnectionError, OSError
         - Server errors: HTTP 5xx status codes
-        - Rate limiting: HTTP 429 (Too Many Requests)
+        - Rate limiting: HTTP 429, or a 403 whose reason is a rate limit
 
     Non-Retryable Errors:
-        - Client errors: HTTP 4xx (except 429)
+        - Other client errors: HTTP 4xx
         - All other exceptions (re-raised immediately)
 
     Args:
@@ -652,8 +668,7 @@ def retry_with_backoff(
                         )
                         raise
                 except HttpError as e:
-                    # For HTTP errors, only retry on 5xx server errors or rate limiting
-                    if e.resp.status >= 500 or e.resp.status == 429:
+                    if is_transient_http_error(e):
                         last_exception = e
                         if attempt < max_retries:
                             _module_logger.warning(
@@ -670,7 +685,6 @@ def retry_with_backoff(
                             )
                             raise
                     else:
-                        # Don't retry client errors (4xx except 429)
                         raise
                 except Exception as e:
                     # Don't retry other exceptions
@@ -855,7 +869,9 @@ class GmailManager:
                     response, exception = results.get(key, (None, None))
                     if response is not None and exception is None:
                         responses[key] = response
-                    elif self._is_retryable_item(exception):
+                    elif isinstance(exception, HttpError) and is_transient_http_error(
+                        exception
+                    ):
                         retryable.append(key)
                     else:
                         self.logger.error(f"Batch item {key} failed: {exception}")
@@ -868,13 +884,6 @@ class GmailManager:
             self.logger.error(f"Batch item {key} still rate-limited after retries")
 
         return responses
-
-    @staticmethod
-    def _is_retryable_item(exception) -> bool:
-        """True for per-item errors worth re-batching (429 or 5xx)."""
-        return isinstance(exception, HttpError) and (
-            exception.resp.status >= 500 or exception.resp.status == 429
-        )
 
     @retry_with_backoff()
     def get_labels(self, use_cache: bool = True) -> List[Dict]:

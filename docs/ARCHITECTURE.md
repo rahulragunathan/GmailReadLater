@@ -55,13 +55,17 @@ cached and repeats on every page load and every scroll fetch — see
 
 - `_batched_fetch(keys, build_request)` is the shared mechanism for
   multi-item reads: it deduplicates keys, chunks them at 10 per round-trip
-  through `_execute_batch()`, re-batches per-item 429/5xx failures with
+  through `_execute_batch()`, re-batches per-item transient failures with
   exponential backoff (up to `max_retries` rounds), and only then degrades
   per item — a failed item (or even a failed batch call) yields a
   placeholder summary / zero counts / per-message failure flag, never a
   failed page.
 - Whole-batch transport failures (429/5xx/network) retry with exponential
   backoff via `@retry_with_backoff()`.
+- One rule, `is_transient_http_error()`, decides what both paths retry: 5xx,
+  429, and a 403 whose reason is `rateLimitExceeded` or
+  `userRateLimitExceeded`. Gmail reports an exhausted per-user quota that
+  way, not as a 429. Any other 403 fails at once.
 - Bulk label changes (mark read/unread, add/remove label) use Gmail's
   native `batchModify` — one API call for up to 1000 message IDs.
 - Bulk trash sends individual `trash()` calls through the batch endpoint
@@ -93,7 +97,7 @@ caller could not tell a failure from a real answer — a rejected delete looked
 like success, a failed listing looked like an empty folder, and a failed
 status lookup looked like "read, not saved".
 
-Failures now propagate. A transient error (5xx, 429, network) is retried with
+Failures now propagate. A transient error (5xx, 429, a rate-limit 403, network) is retried with
 exponential backoff; a persistent one reaches the route, where `api_handler`
 translates a `googleapiclient` `HttpError` into `GmailAPIError` so a single
 exception class decides the 502, and `page_handler` renders an error page.

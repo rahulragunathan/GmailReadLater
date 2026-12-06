@@ -20,6 +20,17 @@ from gmail_manager import GmailManager
 BATCH_BOUNDARY = "batch_test_boundary"
 
 
+def gmail_403(reason):
+    """A 403 body in the shape Gmail returns, with one `errors` reason."""
+    return {
+        "error": {
+            "code": 403,
+            "message": "Quota exceeded for quota metric 'Total Query Cost'",
+            "errors": [{"domain": "usageLimits", "reason": reason}],
+        }
+    }
+
+
 def make_batch_response(parts):
     """
     Build a multipart/mixed batch-endpoint response for HttpMockSequence.

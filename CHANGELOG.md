@@ -51,6 +51,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the README carries the steps, and `docs/ARCHITECTURE.md` describes how the
   pieces fit.
 
+### Fixed
+
+- A Gmail 403 whose reason is a rate limit is now retried with backoff, like
+  a 429. Gmail reports an exhausted per-user quota this way. The new project
+  enforces a per-user limit of 6,000 query-cost units a minute, and fast
+  folder browsing reached it: the 403 was treated as permanent and the page
+  showed an error.
+
 ## [1.1.9] - 2026-12-02
 
 ### Added
