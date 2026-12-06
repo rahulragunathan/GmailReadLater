@@ -17,6 +17,7 @@ deploy.env
 !package.json
 !package-lock.json
 !static/manifest.json
+!scripts/login-alert.json
 
 # Node / JS test harness (vitest). No trailing slash: node_modules may be a
 # symlink to a tree kept outside the repo, and a dir-only pattern would miss it.

@@ -491,7 +491,7 @@ def test_rerun_is_quiet(deploy):
     assert first.code == 0, first.output
     second = deploy(args=["--yes"])
     assert second.code == 0, second.output
-    assert mutating_calls(second) == []
+    assert [positional_of(a)[:2] for a in mutating_calls(second)] == [["run", "deploy"]]
 
 
 def test_dry_run_plans_every_create(deploy):
@@ -508,3 +508,151 @@ def test_dry_run_plans_every_create(deploy):
         f"--member=serviceAccount:{BUILD_SA}",
     ]:
         assert line in result.output, line
+
+
+# --- Task 5: upload filter, deploy, login alert -------------------------------
+
+CHANNEL_NAME = "Gmail Read Later login alerts"
+POLICY_NAME = "Gmail Read Later — Login Event"
+
+
+def test_gcloudignore_excludes_secrets():
+    # Fails if a source deploy could upload a credential.
+    path = ROOT / ".gcloudignore"
+    assert path.is_file()
+    lines = path.read_text().splitlines()
+    for pattern in [
+        "#!include:.gitignore",
+        "client_secret_*.json",
+        "token*.json",
+        "credentials*",
+        "deploy.env",
+        ".env",
+        "*.old-project.json",
+    ]:
+        assert pattern in lines, pattern
+
+
+def test_alert_template_is_tracked():
+    # Fails if *.json in .gitignore swallows the alert policy template.
+    proc = subprocess.run(
+        ["git", "check-ignore", "-q", "scripts/login-alert.json"], cwd=ROOT
+    )
+    assert proc.returncode == 1
+
+
+def test_deploy_flags(deploy):
+    # Fails if the service deploys with the wrong identity, scale or config.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    calls = result.calls_starting("run", "deploy")
+    assert len(calls) == 1
+    argv = calls[0]["argv"]
+    assert positional_of(argv)[2] == "gmail-read-later"
+    for flag in [
+        f"--source={deploy.repo}",
+        "--region=us-central1",
+        "--allow-unauthenticated",
+        "--min=0",
+        "--max=1",
+        "--memory=512Mi",
+        f"--service-account={RUN_SA}",
+        f"--build-service-account=projects/test-proj/serviceAccounts/{BUILD_SA}",
+        "--set-secrets=/secrets/credentials.json=gmail-oauth-client:latest,"
+        "FLASK_SECRET_KEY=gmail-flask-secret:latest,"
+        "ALLOWED_USER_EMAIL=gmail-allowed-email:latest",
+        "--set-env-vars=SECURE_COOKIES=true,TOKEN_GCS_BUCKET=test-proj-token,"
+        "CREDENTIALS_FILE=/secrets/credentials.json,"
+        "APP_BASE_URL=https://read.example.test",
+    ]:
+        assert flag in argv, flag
+
+
+@pytest.mark.parametrize("failures, code", [(2, 0), (3, 1)])
+def test_deploy_retries_then_fails(deploy, failures, code):
+    # Fails if a deploy hit by IAM propagation is not retried, or is retried
+    # without limit.
+    state = empty_state()
+    state["fail"] = [
+        {"argv_prefix": ["run", "deploy"], "remaining": failures, "stderr": "ERROR"}
+    ]
+    result = deploy(state, args=["--yes"])
+    assert (result.code != 0) == bool(code), result.output
+    assert len(result.calls_starting("run", "deploy")) == 3
+
+
+def test_channel_created_from_file(deploy):
+    # Fails if the email reaches argv or output instead of a private file.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    calls = result.calls_starting("beta", "monitoring", "channels", "create")
+    assert len(calls) == 1
+    content = json.loads(calls[0]["files"]["channel-content-from-file"])
+    assert content == {
+        "type": "email",
+        "displayName": CHANNEL_NAME,
+        "labels": {"email_address": EMAIL},
+    }
+    assert EMAIL not in result.output
+    assert list((deploy.repo.parent / "tmp").iterdir()) == []
+
+
+def test_policy_rendered_and_created(deploy):
+    # Fails if the policy keeps a placeholder or watches the wrong log.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    calls = result.calls_starting("beta", "monitoring", "policies", "create")
+    assert len(calls) == 1
+    text = calls[0]["files"]["policy-from-file"]
+    assert "@" not in text
+    policy = json.loads(text)
+    assert policy["displayName"] == POLICY_NAME
+    assert policy["notificationChannels"] == [
+        "projects/test-proj/notificationChannels/123"
+    ]
+    log_filter = policy["conditions"][0]["conditionMatchedLog"]["filter"]
+    for part in [
+        'resource.type="cloud_run_revision"',
+        'resource.labels.service_name="gmail-read-later"',
+        'logName="projects/test-proj/logs/run.googleapis.com%2Fstdout"',
+        'textPayload:"login-event authenticated_user="',
+    ]:
+        assert part in log_filter, part
+
+
+def test_existing_channel_reused_without_email(deploy):
+    # Fails if a lost policy cannot be recreated without the email.
+    first = deploy(empty_state(), args=["--yes"])
+    assert first.code == 0, first.output
+    state = first.state
+    state["policies"] = []
+    result = deploy(state, args=["--yes"], env={"ALLOWED_USER_EMAIL": None})
+    assert result.code == 0, result.output
+    assert result.calls_starting("beta", "monitoring", "channels", "create") == []
+    calls = result.calls_starting("beta", "monitoring", "policies", "create")
+    assert len(calls) == 1
+    assert "notificationChannels/123" in calls[0]["files"]["policy-from-file"]
+
+
+@pytest.mark.parametrize(
+    "key, display", [("channels", CHANNEL_NAME), ("policies", POLICY_NAME)]
+)
+def test_ambiguous_channel_or_policy_fails(deploy, key, display):
+    # Fails if the script guesses between two resources with one name.
+    state = empty_state()
+    state[key] = [
+        {"name": f"projects/test-proj/x/{n}", "displayName": display} for n in (1, 2)
+    ]
+    result = deploy(state, args=["--yes"])
+    assert result.code != 0
+    assert display in result.output
+
+
+def test_dry_run_plans_deploy_and_alert(deploy):
+    # Fails if a dry run deploys, or hides the alert it would create.
+    result = deploy(empty_state(), args=["--dry-run"])
+    assert result.code == 0, result.output
+    assert mutating_calls(result) == []
+    assert "would run: gcloud run deploy gmail-read-later" in result.output
+    assert "would run: gcloud beta monitoring channels create" in result.output
+    assert "<to be created>" in result.output

@@ -1,0 +1,9 @@
+# What `gcloud run deploy --source` uploads. Start from .gitignore, then name
+# every credential explicitly, so none ships even if .gitignore changes.
+#!include:.gitignore
+client_secret_*.json
+token*.json
+credentials*
+deploy.env
+.env
+*.old-project.json

@@ -1,0 +1,23 @@
+{
+  "displayName": "Gmail Read Later — Login Event",
+  "combiner": "OR",
+  "enabled": true,
+  "severity": "CRITICAL",
+  "conditions": [
+    {
+      "displayName": "login-event log line",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" resource.labels.service_name=\"@SERVICE_NAME@\" logName=\"projects/@PROJECT_ID@/logs/run.googleapis.com%2Fstdout\" textPayload:\"login-event authenticated_user=\""
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": { "period": "300s" },
+    "autoClose": "3600s"
+  },
+  "notificationChannels": ["@CHANNEL@"],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Someone completed OAuth sign-in to Gmail Read Later. Triggered by the `login-event` line the app logs when /oauth2callback succeeds on Cloud Run. Expected cadence: about once per device per 7 days (the session lifetime), plus new devices and sign-ins after a logout."
+  }
+}

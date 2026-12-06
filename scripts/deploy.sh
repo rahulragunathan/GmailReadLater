@@ -38,6 +38,10 @@ die() {
   exit 1
 }
 
+# Private temp folder for files that carry the email or a rendered policy.
+WORKDIR=""
+trap '[ -z "$WORKDIR" ] || rm -rf "$WORKDIR"' EXIT
+
 # --- Settings ----------------------------------------------------------------
 
 ALLOWED_KEYS=" GCP_PROJECT_ID GCP_REGION SERVICE_NAME TOKEN_BUCKET ALLOWED_USER_EMAIL APP_BASE_URL EXTRA_KEEP_APIS "
@@ -376,7 +380,77 @@ ensure_identities_and_storage() {
   ensure_binding bucket "gs://$TOKEN_BUCKET" roles/storage.legacyBucketReader "$RUN_MEMBER"
 }
 
+# --- Deploy ------------------------------------------------------------------
+
+DEPLOY_ATTEMPTS=3
+DEPLOY_RETRY_DELAY="${DEPLOY_RETRY_DELAY:-30}"
+
+# Retried because on a fresh project the new IAM grants can take a minute to
+# reach Cloud Build and Cloud Run.
+deploy_service() {
+  local attempt=1
+  local secrets="/secrets/credentials.json=$SECRET_CLIENT:latest,FLASK_SECRET_KEY=$SECRET_FLASK:latest,ALLOWED_USER_EMAIL=$SECRET_EMAIL:latest"
+  local env_vars="SECURE_COOKIES=true,TOKEN_GCS_BUCKET=$TOKEN_BUCKET,CREDENTIALS_FILE=/secrets/credentials.json,APP_BASE_URL=$APP_BASE_URL"
+  echo "==> Deploying $SERVICE_NAME"
+  until mutate run deploy "$SERVICE_NAME" --source="$ROOT" --region="$GCP_REGION" \
+    --allow-unauthenticated --min=0 --max=1 --memory=512Mi \
+    --service-account="$RUN_SA" \
+    --build-service-account="projects/$GCP_PROJECT_ID/serviceAccounts/$BUILD_SA" \
+    --set-secrets="$secrets" --set-env-vars="$env_vars"; do
+    [ "$attempt" -lt "$DEPLOY_ATTEMPTS" ] || die "deploy failed $DEPLOY_ATTEMPTS times"
+    attempt=$((attempt + 1))
+    echo "    Deploy failed; retrying in ${DEPLOY_RETRY_DELAY}s"
+    sleep "$DEPLOY_RETRY_DELAY"
+  done
+}
+
+# --- Login alert -------------------------------------------------------------
+
+CHANNEL_NAME="Gmail Read Later login alerts"
+POLICY_NAME="Gmail Read Later — Login Event"
+
+# find_one <channels|policies> <display name>: prints the one resource with
+# that name, nothing if there is none, and stops the run if there are more.
+find_one() {
+  local kind="$1" display="$2" list
+  # Read first, so a gcloud error is not reported as a duplicate name.
+  list="$(g beta monitoring "$kind" list --format="value(name,displayName)")"
+  awk -F'\t' -v d="$display" '$2 == d { n++; name = $1 }
+    END { if (n > 1) exit 3; if (n) print name }' <<<"$list" ||
+    die "several monitoring $kind are named \"$display\"; delete the extras"
+}
+
+# The channel's email and the rendered policy go in a private folder that
+# the EXIT trap removes.
+ensure_alert() {
+  local channel policy
+  policy="$(find_one policies "$POLICY_NAME")"
+  [ -z "$policy" ] || return 0
+  WORKDIR="$(mktemp -d)"
+  channel="$(find_one channels "$CHANNEL_NAME")"
+  if [ -z "$channel" ]; then
+    require_email "the alert channel"
+    printf '{"type": "email", "displayName": "%s", "labels": {"email_address": "%s"}}\n' \
+      "$CHANNEL_NAME" "$ALLOWED_USER_EMAIL" >"$WORKDIR/channel.json"
+    echo "==> Creating alert channel \"$CHANNEL_NAME\""
+    if $DRY_RUN; then
+      trace beta monitoring channels create --channel-content-from-file="$WORKDIR/channel.json"
+      channel="<to be created>"
+    else
+      channel="$(mutate beta monitoring channels create \
+        --channel-content-from-file="$WORKDIR/channel.json" --format="value(name)")"
+      [ -n "$channel" ] || die "gcloud created the alert channel but returned no name"
+    fi
+  fi
+  sed -e "s|@PROJECT_ID@|$GCP_PROJECT_ID|g" -e "s|@SERVICE_NAME@|$SERVICE_NAME|g" \
+    -e "s|@CHANNEL@|$channel|g" "$SCRIPT_DIR/login-alert.json" >"$WORKDIR/policy.json"
+  echo "==> Creating alert policy \"$POLICY_NAME\" (channel $channel)"
+  mutate beta monitoring policies create --policy-from-file="$WORKDIR/policy.json"
+}
+
 sync_apis
 ensure_identities_and_storage
+deploy_service
+ensure_alert
 
 echo "==> Done"
