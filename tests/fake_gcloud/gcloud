@@ -112,9 +112,10 @@ def main():
         if cmd[3] not in state.setdefault("service_accounts", []):
             fail("NOT_FOUND: service account does not exist")
     elif head3 == ("iam", "service-accounts", "create"):
-        state.setdefault("service_accounts", []).append(
-            f"{cmd[3]}@{project}.iam.gserviceaccount.com"
-        )
+        email = f"{cmd[3]}@{project}.iam.gserviceaccount.com"
+        if email in state.setdefault("service_accounts", []):
+            fail("ALREADY_EXISTS: service account exists")
+        state["service_accounts"].append(email)
     elif head3 == ("storage", "buckets", "list"):
         for name, bucket in state.setdefault("buckets", {}).items():
             if bucket["project"] == project:
@@ -125,7 +126,9 @@ def main():
             fail("NotFoundException: 404 bucket not found")
         print(f"{bucket['ubla']}\t{bucket['pap']}")
     elif head3 == ("storage", "buckets", "create"):
-        state.setdefault("buckets", {})[cmd[3].removeprefix("gs://")] = {
+        if cmd[3].removeprefix("gs://") in state.setdefault("buckets", {}):
+            fail("HTTPError 409: bucket name already taken")
+        state["buckets"][cmd[3].removeprefix("gs://")] = {
             "project": project,
             "location": flags.get("location"),
             "ubla": "True" if "uniform-bucket-level-access" in flags else "False",
@@ -136,10 +139,15 @@ def main():
         bindings_out(state["buckets"][cmd[3].removeprefix("gs://")]["bindings"])
     elif head3 == ("storage", "buckets", "add-iam-policy-binding"):
         add_binding(state["buckets"][cmd[3].removeprefix("gs://")]["bindings"], flags)
+    elif head2 == ("secrets", "list"):
+        for name in state.setdefault("secrets", {}):
+            print(name)
     elif head2 == ("secrets", "describe"):
         if cmd[2] not in state.setdefault("secrets", {}):
             fail("NOT_FOUND: secret does not exist")
     elif head2 == ("secrets", "create"):
+        if cmd[2] in state.setdefault("secrets", {}):
+            fail("ALREADY_EXISTS: secret exists")
         data = entry["stdin"]
         if data is None:
             with open(flags["data-file"], encoding="utf-8") as f:

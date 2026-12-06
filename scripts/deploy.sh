@@ -68,6 +68,12 @@ load_deploy_env
 GCP_REGION="${GCP_REGION:-us-central1}"
 SERVICE_NAME="${SERVICE_NAME:-gmail-read-later}"
 TOKEN_BUCKET="${TOKEN_BUCKET:-${GCP_PROJECT_ID}-token}"
+# Blank or malformed is always an error; unset is fine until something
+# needs the address (see require_email). The value is never printed.
+EMAIL_RE='^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$'
+if [ -n "${ALLOWED_USER_EMAIL+set}" ] && ! [[ $ALLOWED_USER_EMAIL =~ $EMAIL_RE ]]; then
+  die "ALLOWED_USER_EMAIL is blank or not an email address"
+fi
 case "${APP_BASE_URL:-}" in
   https://*) APP_BASE_URL="${APP_BASE_URL%/}" ;;
   *) die "APP_BASE_URL must be the app's https:// address, such as https://readlater.example.com" ;;
@@ -217,6 +223,160 @@ disable_apis() {
   done
 }
 
+# --- Identities, token bucket, secrets ---------------------------------------
+
+RUN_SA_NAME=gmail-read-later-run
+BUILD_SA_NAME=gmail-read-later-build
+RUN_SA="$RUN_SA_NAME@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+BUILD_SA="$BUILD_SA_NAME@$GCP_PROJECT_ID.iam.gserviceaccount.com"
+RUN_MEMBER="serviceAccount:$RUN_SA"
+BUILD_MEMBER="serviceAccount:$BUILD_SA"
+SECRET_CLIENT=gmail-oauth-client
+SECRET_FLASK=gmail-flask-secret
+SECRET_EMAIL=gmail-allowed-email
+
+# Resources this run creates. They have no bindings to read back yet, and in
+# a dry run they do not exist at all.
+NEW=()
+
+# create <resource> <gcloud args...>: a mutate that records what it creates.
+create() {
+  NEW+=("$1")
+  shift
+  mutate "$@"
+}
+
+# Succeeds if the resource exists, fails if gcloud says it does not, and
+# stops the run on any other error (a permission problem is not "missing").
+exists() {
+  local err
+  if err="$(g "$@" 2>&1 >/dev/null)"; then
+    return 0
+  fi
+  case "$err" in
+    *NOT_FOUND* | *"not found"*) return 1 ;;
+    *) die "gcloud $*: $err" ;;
+  esac
+}
+
+require_email() {
+  [ -n "${ALLOWED_USER_EMAIL+set}" ] ||
+    die "ALLOWED_USER_EMAIL is needed to create $1 (deploy.env or environment)"
+}
+
+ensure_service_account() {
+  local name="$1" email="$2" display="$3"
+  exists iam service-accounts describe "$email" && return 0
+  echo "==> Creating service account $name"
+  create "$email" iam service-accounts create "$name" --display-name="$display"
+}
+
+ensure_bucket() {
+  local hardening
+  if g storage buckets list --format="value(name)" | grep -qxF "$TOKEN_BUCKET"; then
+    hardening="$(g storage buckets describe "gs://$TOKEN_BUCKET" \
+      --format="value(uniform_bucket_level_access,public_access_prevention)")"
+    case "$hardening" in
+      True$'\t'*) ;;
+      *) die "bucket $TOKEN_BUCKET does not have uniform bucket-level access" ;;
+    esac
+    case "$hardening" in
+      *$'\t'enforced) ;;
+      *) die "bucket $TOKEN_BUCKET does not enforce public access prevention" ;;
+    esac
+    return 0
+  fi
+  if exists storage buckets describe "gs://$TOKEN_BUCKET"; then
+    die "bucket $TOKEN_BUCKET belongs to another project; set TOKEN_BUCKET"
+  fi
+  echo "==> Creating token bucket $TOKEN_BUCKET"
+  create "gs://$TOKEN_BUCKET" storage buckets create "gs://$TOKEN_BUCKET" \
+    --location="$GCP_REGION" --uniform-bucket-level-access --public-access-prevention
+}
+
+# Prints the OAuth client file Google downloads, found the way the app finds it.
+client_secret_file() {
+  local files=("$ROOT"/client_secret_*.json)
+  case ${#files[@]} in
+    1) echo "${files[0]}" ;;
+    0) die "no client_secret_*.json in $ROOT; download the OAuth client there" ;;
+    *) die "several client_secret_*.json files in $ROOT, keep one: ${files[*]##*/}" ;;
+  esac
+}
+
+flask_key() {
+  openssl rand -hex 32 | tr -d '\n'
+}
+
+# create_secret <name> --file <path>
+# create_secret <name> <command...>   the command prints the value
+# A value reaches gcloud on stdin or as a file path, never as an argument,
+# and a dry run never runs the command.
+create_secret() {
+  local name="$1" args
+  shift
+  args=(secrets create "$name" --replication-policy=automatic)
+  echo "==> Creating secret $name"
+  if [ "$1" = --file ]; then
+    create "$name" "${args[@]}" --data-file="$2"
+    return 0
+  fi
+  trace "${args[@]}" --data-file=-
+  NEW+=("$name")
+  $DRY_RUN && return 0
+  "$@" | g "${args[@]}" --data-file=-
+}
+
+ensure_secrets() {
+  local present file
+  present="$(g secrets list --format="value(name.basename())")"
+  if ! grep -qxF "$SECRET_CLIENT" <<<"$present"; then
+    file="$(client_secret_file)"
+    create_secret "$SECRET_CLIENT" --file "$file"
+  fi
+  grep -qxF "$SECRET_FLASK" <<<"$present" || create_secret "$SECRET_FLASK" flask_key
+  if ! grep -qxF "$SECRET_EMAIL" <<<"$present"; then
+    require_email "secret $SECRET_EMAIL"
+    create_secret "$SECRET_EMAIL" printf '%s' "$ALLOWED_USER_EMAIL"
+  fi
+}
+
+# ensure_binding <projects|secrets|bucket> <resource> <role> <member>
+# Grants the role unless the policy already has it, so a rerun stays quiet.
+ensure_binding() {
+  local kind=() resource="$2" role="$3" member="$4" extra=() policy
+  case "$1" in
+    projects) kind=(projects) extra=(--condition=None) ;;
+    secrets) kind=(secrets) ;;
+    bucket) kind=(storage buckets) ;;
+  esac
+  if ! contains "$resource" ${NEW[@]+"${NEW[@]}"}; then
+    policy="$(g "${kind[@]}" get-iam-policy "$resource" \
+      --flatten="bindings[].members" --format="value(bindings.role,bindings.members)")"
+    grep -qxF "$role"$'\t'"$member" <<<"$policy" && return 0
+  fi
+  mutate "${kind[@]}" add-iam-policy-binding "$resource" \
+    --member="$member" --role="$role" ${extra[@]+"${extra[@]}"}
+}
+
+ensure_identities_and_storage() {
+  local secret
+  ensure_service_account "$RUN_SA_NAME" "$RUN_SA" "Gmail Read Later (runtime)"
+  ensure_service_account "$BUILD_SA_NAME" "$BUILD_SA" "Gmail Read Later (build)"
+  ensure_bucket
+  ensure_secrets
+
+  ensure_binding projects "$GCP_PROJECT_ID" roles/run.builder "$BUILD_MEMBER"
+  for secret in "$SECRET_CLIENT" "$SECRET_FLASK" "$SECRET_EMAIL"; do
+    ensure_binding secrets "$secret" roles/secretmanager.secretAccessor "$RUN_MEMBER"
+  done
+  # objectAdmin reads and writes the token; legacyBucketReader adds the
+  # storage.buckets.get the token store calls first.
+  ensure_binding bucket "gs://$TOKEN_BUCKET" roles/storage.objectAdmin "$RUN_MEMBER"
+  ensure_binding bucket "gs://$TOKEN_BUCKET" roles/storage.legacyBucketReader "$RUN_MEMBER"
+}
+
 sync_apis
+ensure_identities_and_storage
 
 echo "==> Done"

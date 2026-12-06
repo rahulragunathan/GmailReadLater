@@ -7,6 +7,7 @@ do, and a second run sees what the first one created.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,16 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FAKE_DIR = ROOT / "tests" / "fake_gcloud"
 CLIENT_FILE = "client_secret_9-x.apps.googleusercontent.com.json"
 EMAIL = "owner@example.test"
-VERBS = {
-    "list",
-    "describe",
-    "get-iam-policy",
-    "enable",
-    "disable",
-    "create",
-    "add-iam-policy-binding",
-    "deploy",
-}
+MUTATING = {"enable", "disable", "create", "add-iam-policy-binding", "deploy"}
 
 # The APIs Google enabled on the new Personal-mode project before setup.
 DEFAULT_APIS = [
@@ -321,7 +313,198 @@ def test_dry_run_on_empty_project(deploy):
     before = empty_state()
     result = deploy(before, args=["--dry-run"])
     assert result.code == 0, result.output
-    verbs = {next(t for t in p if t in VERBS) for p in result.positional()}
-    assert verbs <= {"list", "describe", "get-iam-policy"}, verbs
+    assert result.calls
+    assert mutating_calls(result) == []
     assert result.state["enabled"] == before["enabled"]
     assert "would run: gcloud services disable" in result.output
+
+
+# --- Task 4: service accounts, bucket, secrets, IAM --------------------------
+
+RUN_SA = "gmail-read-later-run@test-proj.iam.gserviceaccount.com"
+BUILD_SA = "gmail-read-later-build@test-proj.iam.gserviceaccount.com"
+SECRETS = ["gmail-oauth-client", "gmail-flask-secret", "gmail-allowed-email"]
+
+
+def mutating_calls(result):
+    return [argv for argv in result.argvs() if MUTATING & set(positional_of(argv))]
+
+
+def test_creates_service_accounts_when_missing(deploy):
+    # Fails if either service account is not created.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    assert sorted(result.state.get("service_accounts", [])) == sorted(
+        [RUN_SA, BUILD_SA]
+    )
+
+
+def test_runtime_sa_has_no_project_role(deploy):
+    # Fails if the app's own identity is granted anything project-wide.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    members = [m for _, m in result.state.get("project_bindings", [])]
+    assert f"serviceAccount:{RUN_SA}" not in members
+
+
+def test_build_sa_gets_run_builder(deploy):
+    # Fails if the build identity cannot build the source deploy.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    assert ["roles/run.builder", f"serviceAccount:{BUILD_SA}"] in result.state.get(
+        "project_bindings", []
+    )
+
+
+def test_runtime_sa_bindings(deploy):
+    # Fails if the runtime SA cannot read a secret or use the token bucket.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    member = f"serviceAccount:{RUN_SA}"
+    assert sorted(result.state.get("secrets", {})) == sorted(SECRETS)
+    assert "test-proj-token" in result.state.get("buckets", {})
+    for name in SECRETS:
+        assert ["roles/secretmanager.secretAccessor", member] in result.state[
+            "secrets"
+        ][name]["bindings"], name
+    bucket = result.state["buckets"]["test-proj-token"]["bindings"]
+    assert ["roles/storage.objectAdmin", member] in bucket
+    assert ["roles/storage.legacyBucketReader", member] in bucket
+
+
+def test_creates_private_bucket_when_missing(deploy):
+    # Fails if the token bucket is created public-capable or elsewhere.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    assert "test-proj-token" in result.state.get("buckets", {})
+    bucket = result.state["buckets"]["test-proj-token"]
+    assert bucket == {
+        "project": "test-proj",
+        "location": "us-central1",
+        "ubla": "True",
+        "pap": "enforced",
+        "bindings": bucket["bindings"],
+    }
+
+
+@pytest.mark.parametrize(
+    "bucket, reason",
+    [
+        ({"project": "other-proj", "ubla": "True", "pap": "enforced"}, "another"),
+        ({"project": "test-proj", "ubla": "False", "pap": "enforced"}, "uniform"),
+        ({"project": "test-proj", "ubla": "True", "pap": "inherited"}, "public"),
+    ],
+)
+def test_existing_bucket_must_be_ours_and_hardened(deploy, bucket, reason):
+    # Fails if the token is stored in a bucket we do not own or that could
+    # be made public.
+    state = empty_state()
+    state["buckets"] = {
+        "test-proj-token": {**bucket, "location": "us-central1", "bindings": []}
+    }
+    result = deploy(state, args=["--yes"])
+    assert result.code != 0
+    assert reason in result.output.lower()
+    assert result.calls_starting("storage", "buckets", "create") == []
+
+
+def test_creates_missing_secrets_via_stdin(deploy):
+    # Fails if a secret value goes on argv, or carries a trailing newline.
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code == 0, result.output
+    assert sorted(result.state.get("secrets", {})) == sorted(SECRETS)
+    secrets = result.state["secrets"]
+    assert secrets["gmail-allowed-email"]["data"] == EMAIL
+    assert re.fullmatch(r"[0-9a-f]{64}", secrets["gmail-flask-secret"]["data"])
+    assert secrets["gmail-oauth-client"]["data"] == '{"web": {}}'
+    for call in result.calls_starting("secrets", "create"):
+        name = positional_of(call["argv"])[2]
+        if name == "gmail-oauth-client":
+            assert f"--data-file={deploy.repo / CLIENT_FILE}" in call["argv"]
+        else:
+            assert "--data-file=-" in call["argv"]
+    for argv in result.argvs():
+        assert not any(EMAIL in a for a in argv), argv
+
+
+def test_existing_secrets_are_left_alone(deploy):
+    # Fails if a rerun overwrites a secret, which would rotate the Flask key
+    # and sign everyone out.
+    first = deploy(empty_state(), args=["--yes"])
+    assert "gmail-flask-secret" in first.state.get("secrets", {})
+    key = first.state["secrets"]["gmail-flask-secret"]["data"]
+    second = deploy(args=["--yes"])
+    assert second.code == 0, second.output
+    assert second.calls_starting("secrets", "create") == []
+    assert second.state["secrets"]["gmail-flask-secret"]["data"] == key
+
+
+def test_email_required_when_creating_its_secret(deploy):
+    # Fails if a missing email silently creates a blank gate secret (KI-22).
+    result = deploy(empty_state(), args=["--yes"], env={"ALLOWED_USER_EMAIL": None})
+    assert result.code != 0
+    assert "ALLOWED_USER_EMAIL" in result.output
+    assert "gmail-allowed-email" not in result.state.get("secrets", {})
+
+
+@pytest.mark.parametrize("value", ["", "   ", "no-at-sign", "a@b"])
+def test_malformed_email_always_fails(deploy, value):
+    # Fails if a blank or malformed email is accepted, even when the secret
+    # already exists and nothing would use it.
+    deploy(empty_state(), args=["--yes"])
+    result = deploy(args=["--yes"], env={"ALLOWED_USER_EMAIL": value})
+    assert result.code != 0
+    assert "ALLOWED_USER_EMAIL" in result.output
+
+
+def test_email_not_needed_once_secret_exists(deploy):
+    # Fails if a redeploy demands the email when nothing needs creating.
+    deploy(empty_state(), args=["--yes"])
+    result = deploy(args=["--yes"], env={"ALLOWED_USER_EMAIL": None})
+    assert result.code == 0, result.output
+
+
+@pytest.mark.parametrize("files", [[], [CLIENT_FILE, "client_secret_2-y.json"]])
+def test_client_file_errors(deploy, files):
+    # Fails if the client secret is created from no file or the wrong one.
+    (deploy.repo / CLIENT_FILE).unlink()
+    for name in files:
+        (deploy.repo / name).write_text('{"web": {}}')
+    result = deploy(empty_state(), args=["--yes"])
+    assert result.code != 0
+    assert "client_secret_*.json" in result.output
+    for name in files:
+        assert name in result.output
+    assert "gmail-oauth-client" not in result.state.get("secrets", {})
+
+
+@pytest.mark.parametrize("args", [["--yes"], ["--dry-run"]])
+def test_output_never_contains_the_email(deploy, args):
+    result = deploy(empty_state(), args=args)
+    assert result.code == 0, result.output
+    assert EMAIL not in result.output
+
+
+def test_rerun_is_quiet(deploy):
+    # Fails if a second run against a built project changes anything.
+    first = deploy(empty_state(), args=["--yes"])
+    assert first.code == 0, first.output
+    second = deploy(args=["--yes"])
+    assert second.code == 0, second.output
+    assert mutating_calls(second) == []
+
+
+def test_dry_run_plans_every_create(deploy):
+    # Fails if a dry run on an empty project stops early or hides a create.
+    result = deploy(empty_state(), args=["--dry-run"])
+    assert result.code == 0, result.output
+    assert mutating_calls(result) == []
+    for line in [
+        "would run: gcloud iam service-accounts create gmail-read-later-run",
+        "would run: gcloud iam service-accounts create gmail-read-later-build",
+        "would run: gcloud storage buckets create gs://test-proj-token",
+        "would run: gcloud secrets create gmail-flask-secret",
+        f"--member=serviceAccount:{RUN_SA}",
+        f"--member=serviceAccount:{BUILD_SA}",
+    ]:
+        assert line in result.output, line
