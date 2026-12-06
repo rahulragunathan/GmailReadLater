@@ -25,22 +25,21 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-06 (personal-mode migration: UNK-09, KI-28 and
-ENH-10 filed from the 2026-12-04 handoff; KI-29, KI-30 and KI-31 from the
-phase review; ENH-07 closed)
+**Last Updated**: 2026-12-06 (public-repo readiness: KI-22 and KI-28
+closed, ENH-10 trimmed)
 
 ## Status
 
 The app is complete and in daily use on Cloud Run behind the app-level auth
 gate. Nothing below is needed for it to keep working. The queue has three
-clusters. First, two defects can act on mail the reader did not mean to touch
-or expose it (KI-22, KI-23), and two silently corrupt what a message shows
-(KI-05, KI-07); these are the next fixes. Second, a set of deployment and
-session hardening items, all High under the security floor and all Rare.
-Third, the folder view's list controls, where KI-10, KI-11, KI-23 and UNK-01
-share one root cause: controls that act on the loaded page while the page
-claims to show the label. ENH-08 (CI) is cheap and makes every later fix safer. Before the repository
-goes public, UNK-09 needs a decision and KI-22 a fix.
+clusters. First, one defect can act on mail the reader did not mean to touch
+(KI-23), and two silently corrupt what a message shows (KI-05, KI-07); these
+are the next fixes. Second, a set of deployment and session hardening items,
+all High under the security floor and all Rare. Third, the folder view's list
+controls, where KI-10, KI-11, KI-23 and UNK-01 share one root cause: controls
+that act on the loaded page while the page claims to show the label. ENH-08
+(CI) is cheap and makes every later fix safer. Before the repository goes
+public, UNK-09 needs a decision on history.
 
 ## Known Issues
 
