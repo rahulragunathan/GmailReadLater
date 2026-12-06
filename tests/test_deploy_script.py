@@ -79,9 +79,6 @@ class Result:
     def argvs(self):
         return [c["argv"] for c in self.calls]
 
-    def positional(self):
-        return [positional_of(argv) for argv in self.argvs()]
-
     def calls_starting(self, *prefix):
         return [
             c

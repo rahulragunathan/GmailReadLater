@@ -5,6 +5,8 @@ import re
 
 import pytest
 
+from tests.conftest import gmail_403
+
 
 def test_index_redirects_to_authorize_when_auth_needed(app_module, client, monkeypatch):
     monkeypatch.setattr(app_module, "service", None)
@@ -214,9 +216,8 @@ def gmail_http_error(status=503, message="backend error", reason=None):
     import httplib2
     from googleapiclient.errors import HttpError
 
-    error = {"message": message}
-    if reason:
-        error["errors"] = [{"domain": "usageLimits", "reason": reason}]
+    error = gmail_403(reason)["error"] if reason else {}
+    error["message"] = message
     return HttpError(
         httplib2.Response({"status": status}),
         json_lib.dumps({"error": error}).encode(),
