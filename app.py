@@ -500,7 +500,7 @@ def page_handler(func: Callable) -> Callable:
         except Exception as e:
             logger.error(f"Error in {func.__name__}: {e}")
             message, status = describe_gmail_failure(e) or (
-                "Something went wrong.",
+                ErrorMessages.UNEXPECTED,
                 500,
             )
             return render_template("error.html", error=message), status
