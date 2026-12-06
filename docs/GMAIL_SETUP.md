@@ -1,65 +1,72 @@
 # Gmail API Setup
 
 How to create the Google Cloud project, OAuth client, and Gmail labels the
-app needs.
+app needs. The project uses Google Auth Platform **Personal mode**, which is
+made for an app only its creator uses.
 
-## 1. Create a Google Cloud project
+## 1. Create a Personal-mode project
 
-1. Open the [Google Cloud Console](https://console.cloud.google.com/).
-2. Click "Select a project" → "New Project".
-3. Name it, for example "Gmail Read Later", and click "Create".
+Do this signed in as the Google account whose mailbox the app reads. In
+Personal mode only the account that created the project can authorize the
+app ([Google: Personal mode][personal]).
+
+1. Open [Google Auth Platform → Personal][personal-console] and follow the
+   steps. Google creates the project and its consent settings for you.
+2. Rename the project if you like, for example to "Gmail Read Later". The
+   project ID is assigned and cannot be chosen.
+3. Turn on billing for the project. Cloud Run, Secret Manager and Cloud Build
+   need it, even when usage stays inside the free tier.
+
+An existing External or Internal project cannot be switched to Personal
+mode, so a project made the older way has to be replaced, not converted.
+
+Compared with an ordinary External app in Testing, Personal mode has no
+publishing status, no test-user list, no verification, no "Google hasn't
+verified this app" screen, and no 7-day expiry on refresh tokens
+([Google: Personal mode][personal], [Google: app audience][personal-audience]).
+
+A refresh token is still revoked by an account password change, six months of
+disuse, or manual revocation at
+[myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 
 ## 2. Enable the Gmail API
 
-1. Select the project.
-2. APIs & Services → Library.
-3. Search for "Gmail API", open it, and click "Enable".
+Personal mode may leave some APIs off, and they then have to be enabled by
+hand ([Google: Personal mode][personal]).
 
-## 3. Configure the OAuth consent screen
+- **Deploying to Cloud Run:** skip this step. `scripts/deploy.sh` enables
+  every API the app needs, and turns off the ones it does not.
+- **Running locally only:** APIs & Services → Library → "Gmail API" →
+  **Enable**.
 
-1. APIs & Services → OAuth consent screen.
-2. Choose **External** as the user type and click "Create".
-3. Fill in the app name, your support email, and your developer contact
-   email.
-4. Leave the Scopes page empty. The app requests its scope in code.
-5. Add your own Gmail address as a test user.
-6. Save and return to the dashboard.
-
-**Publish the consent screen to production.** Click "Publish app". The app
-stays unverified, which is fine for personal use, but publishing changes how
-long the refresh token lives:
-
-| Consent screen state | Refresh token |
-| --- | --- |
-| Testing | Expires after 7 days, forcing a weekly re-login |
-| In production | Does not expire on a schedule |
-
-A refresh token is still revoked by an account password change, six months of
-disuse, manual revocation at
-[myaccount.google.com/permissions](https://myaccount.google.com/permissions),
-or enrolling in Advanced Protection.
-
-## 4. Create the OAuth client
+## 3. Create the OAuth client
 
 The app uses the **web** OAuth flow with a redirect URI, so the client must be
 a **Web application** client. A Desktop client cannot register an `https://`
 redirect URI and produces `redirect_uri_mismatch`.
 
-1. APIs & Services → Credentials.
-2. Create Credentials → OAuth client ID → **Web application**.
-3. Name it, for example "Gmail Read Later (web)".
-4. Add these authorized redirect URIs:
+1. Google Auth Platform → Clients → **Create client** → **Web application**.
+2. Name it, for example "Gmail Read Later (web)".
+3. Add these authorized redirect URIs:
    - `http://localhost:5000/oauth2callback`
    - `http://127.0.0.1:5000/oauth2callback`
-   - the deployed URL plus `/oauth2callback`, once it exists — see
-     [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md)
-5. Click "Create", then download the JSON.
-6. Save it as `credentials.json` in the project root.
+   - `https://readlater.<your-domain>/oauth2callback`, the address you will
+     deploy to (see [Deploy to Cloud Run](../README.md#deploy-to-cloud-run))
+4. Click "Create", then download the JSON.
+5. Save it in the project root **under the name Google gave it**,
+   `client_secret_<id>.apps.googleusercontent.com.json`. The app and the
+   deploy script both look for a single `client_secret_*.json` there, and
+   stop with a clear error if there are none or several.
 
 Tokens are per-client. If you replace the client, delete `token.json` and
 sign in again; the old token cannot be refreshed by the new client.
 
-## 5. Create the Gmail labels
+[personal]: https://support.google.com/cloud/answer/15544987
+[personal-console]: https://console.cloud.google.com/auth/overview/personal
+[personal-audience]: https://support.google.com/cloud/answer/15549945
+[app-oauth]: https://support.google.com/accounts/answer/7539956
+
+## 4. Create the Gmail labels
 
 The app reads two label trees, named by `MEDIA_ARCHIVE_LABEL` and
 `READ_LATER_LABEL` in `.env`.
@@ -92,16 +99,14 @@ Media Archive
 3. Check "Apply the label" and pick your label.
 4. Optionally apply the filter to existing conversations.
 
-## 6. First sign-in
+## 5. First sign-in
 
 Start the app and open <http://127.0.0.1:5000>. It redirects you to Google:
 
-1. Sign in to your Google account.
-2. Google warns that the app is not verified. Click **Advanced** → **Go to
-   Gmail Read Later App (unsafe)**.
-3. Review the `gmail.modify` scope: read messages, change labels, and move
+1. Sign in with the account that created the project.
+2. Review the `gmail.modify` scope: read messages, change labels, and move
    messages to Trash. It cannot delete permanently.
-4. Click "Continue". You land back on the app's home page.
+3. Click "Continue". You land back on the app's home page.
 
 The token is written to `token.json` and refreshed automatically. You only
 sign in again if you delete that file, revoke access, or sign out.
@@ -109,11 +114,11 @@ sign in again if you delete that file, revoke access, or sign out.
 ## Account hardening
 
 **Do not enrol this Google account in the Advanced Protection Program.** APP
-blocks every unverified third-party OAuth app from Gmail scopes, including
-this one, in every environment. Hosting on Cloud Run does not change the
-client's unverified status, and toggling APP around a token refresh does not
-help: enrolment blocks access immediately, so the app is broken for as long as
-APP is on.
+blocks unverified third-party apps from Gmail data
+([Google: Advanced Protection and apps][app-oauth]). This app is never
+verified, and Google does not say whether a Personal-mode app is exempt, so
+treat it as blocked until that is confirmed. Toggling APP around a token
+refresh does not help: enrolment blocks access immediately.
 
 Get most of APP's phishing protection without the blocking:
 
@@ -129,24 +134,26 @@ Get most of APP's phishing protection without the blocking:
 
 ## Troubleshooting
 
-**"Access blocked: This app's request is invalid"** — the consent screen is
-incomplete. Check that the user type is External, every required field is
-filled, and your address is a test user (or the app is published).
+**`client_user_mismatch`** — you signed in with an account other than the one
+that created the Personal-mode project. Sign in with the creating account;
+no other account can use the app.
 
 **`redirect_uri_mismatch`** — the client is a Desktop client, or the callback
 URL is not in its authorized redirect URIs. The URI must match exactly,
 including scheme, host, and port.
 
-**Weekly re-login** — the consent screen is still in Testing. Publish it to
-production (step 3).
+**"no client_secret_*.json" or "several client_secret_*.json"** — keep exactly
+one downloaded client file in the project root.
 
 ## Keeping the credentials safe
 
-- `credentials.json` holds your OAuth client secret. `token.json` holds a
-  refresh token that grants access to your mailbox. Never share either.
-- Both are git-ignored. Never commit them.
+- The `client_secret_*.json` file holds your OAuth client secret.
+  `token.json` holds a refresh token that grants access to your mailbox.
+  Never share either.
+- Both are git-ignored, and `.gcloudignore` keeps them out of a source
+  deploy. Never commit them.
 - The deployed copies live in Secret Manager and a private GCS bucket, not in
-  the image. See [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
+  the image.
 
 ## Revoking access
 

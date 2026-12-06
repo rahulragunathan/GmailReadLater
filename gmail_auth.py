@@ -211,7 +211,7 @@ class GmailAuthenticator:
 
         # Force the consent screen only when we still need a refresh token.
         # Once one is stored, repeat sign-ins (e.g. on a new device) use
-        # select_account, skipping the consent + unverified-app screens. The
+        # select_account, skipping the consent screen. The
         # returning flow yields no new refresh token, and _save_credentials
         # preserves the stored one so silent refresh keeps working.
         prompt = "select_account" if self._has_stored_refresh_token() else "consent"

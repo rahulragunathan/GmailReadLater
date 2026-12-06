@@ -13,7 +13,7 @@ app-level auth gate restricts it to one Google account.
 | ---------- | ------------- |
 | [Gmail API Setup](docs/GMAIL_SETUP.md) | Google Cloud project, OAuth client, labels |
 | [Architecture](docs/ARCHITECTURE.md) | System design, diagram, component overview |
-| [Cloud Run Deployment](docs/CLOUD_RUN_DEPLOYMENT.md) | Deploying to GCP, auth gate, token storage |
+| [Deploy to Cloud Run](#deploy-to-cloud-run) | First deploy and redeploys with `scripts/deploy.sh` |
 | [Changelog](CHANGELOG.md) | What has shipped, by release |
 | [Roadmap](docs/ROADMAP.md) | Open issues, enhancements, and questions |
 | [UI Mockups](docs/MOCKUPS.md) | Screen-by-screen interface reference |
@@ -55,7 +55,7 @@ app-level auth gate restricts it to one Google account.
 
 - Python 3.14
 - A Google account with Gmail
-- A Google Cloud project with the Gmail API enabled (see
+- A Google Cloud project set up in Google Auth Platform Personal mode (see
   [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md))
 
 ## Gmail label structure
@@ -112,15 +112,19 @@ The app uses the **web** OAuth flow with a redirect URI, so the client must be
 a **Web application** client, not a Desktop one. Full walkthrough in
 [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md). In short:
 
-1. [Google Cloud Console](https://console.cloud.google.com/) → create or
-   select a project.
-2. APIs & Services → Library → enable **Gmail API**.
-3. APIs & Services → Credentials → Create Credentials → **OAuth client ID** →
-   **Web application**.
+1. Signed in as the mailbox owner, create the project through
+   [Google Auth Platform → Personal](https://console.cloud.google.com/auth/overview/personal).
+   Only that account can then sign in to the app.
+2. APIs & Services → Library → enable **Gmail API** (the deploy script does
+   this for you on Cloud Run).
+3. Google Auth Platform → Clients → **Create client** → **Web application**.
 4. Add these authorized redirect URIs:
    - `http://localhost:5000/oauth2callback`
    - `http://127.0.0.1:5000/oauth2callback`
-5. Download the JSON and save it as `credentials.json` in the project root.
+   - `https://readlater.<your-domain>/oauth2callback`, if you will deploy
+5. Download the JSON into the project root and keep Google's file name,
+   `client_secret_<id>.apps.googleusercontent.com.json`. Keep only one such
+   file there.
 
 ### 4. Configure the environment
 
@@ -145,7 +149,7 @@ MESSAGES_PER_PAGE=100
 
 `HOST`, `PORT`, `APP_BASE_URL`, `SECURE_COOKIES`, `ALLOWED_USER_EMAIL`,
 `CREDENTIALS_FILE`, and `TOKEN_GCS_BUCKET` are deployment settings. Leave them
-unset locally; see [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md).
+unset locally; see [Deploy to Cloud Run](#deploy-to-cloud-run).
 
 ## Usage
 
@@ -156,12 +160,10 @@ python app.py
 ```
 
 Open <http://127.0.0.1:5000>. On the first visit you are sent to Google to
-sign in and grant the `gmail.modify` scope. The app is unverified, so Google
-shows a warning: choose **Advanced** → **Go to Gmail Read Later App
-(unsafe)**. The token is then written to `token.json` and refreshed
-automatically.
+sign in and grant the `gmail.modify` scope. The token is then written to
+`token.json` and refreshed automatically.
 
-`./start_app.sh` does the same after checking `credentials.json` and `.env`.
+`./start_app.sh` does the same after checking `.env`.
 It runs against whatever environment is active, so activate one first.
 
 ### Check it works
@@ -210,6 +212,79 @@ artwork (`static/icons/gmail-read-later-full.png`), run
 safe zone so launchers that crop to a circle do not clip it. The sizes it
 writes are the ones `static/manifest.json` declares.
 
+## Deploy to Cloud Run
+
+`scripts/deploy.sh` builds the whole deployment and is safe to re-run: each
+step reads what the project already has and changes only what is missing.
+One run enables the needed Google APIs and turns off the rest. It creates the
+runtime and build service accounts, the token bucket, the secrets and the
+login alert, then deploys the service. How the pieces fit together is in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment).
+
+### You need
+
+- The Personal-mode project, Web OAuth client and downloaded
+  `client_secret_*.json` from [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md),
+  with billing turned on.
+- The gcloud CLI, signed in as the project's creator (`gcloud auth login`).
+  The script names the project on every call and never changes your gcloud
+  defaults.
+
+### First deploy
+
+```bash
+cp deploy.env.example deploy.env    # then fill in the values
+scripts/deploy.sh --dry-run         # prints every change, makes none
+scripts/deploy.sh                   # asks before turning APIs off
+```
+
+`--yes` skips the question. The API allowlist is
+`scripts/required-apis.txt`; add `EXTRA_KEEP_APIS` to `deploy.env` to keep
+others. An API Google refuses to turn off, because another API depends on
+it, is reported as skipped.
+
+Then point your domain at the service. The first time, add the DNS record
+the command prints (a `CNAME` to `ghs.googlehosted.com.`); moving the domain
+from another project needs `--force-override`:
+
+```bash
+gcloud beta run domain-mappings create --service=gmail-read-later \
+    --domain=readlater.<your-domain> --region=us-central1 --project=<project-id>
+```
+
+The login alert is defined in `scripts/login-alert.json`. It emails you at
+most once every five minutes, and each alert closes itself after an hour,
+because a sign-in is an event, not a condition that clears.
+
+### Check the deployment
+
+1. Open `https://readlater.<your-domain>` on your phone, sign in, and browse a
+   folder.
+2. `curl -i https://readlater.<your-domain>/api/...` without a session returns
+   401.
+3. Force a new revision (re-run the script, or update any env var) and reload
+   the app: no new sign-in, because the session cookie and the stored token
+   both survive.
+4. Within a few minutes of the sign-in, the login alert email arrives. If it
+   does not, check the notification channel is verified.
+
+### Redeploy
+
+Re-run `scripts/deploy.sh` from a **clean checkout of `main`**: a source
+deploy uploads the working folder, not the tag. Then load the site and read
+the footer. It must show the version you just tagged.
+
+### Replace the OAuth client
+
+Tokens belong to the client that issued them, so a new client means a new
+sign-in:
+
+1. Download the new `client_secret_*.json` and delete the old file.
+2. `gcloud secrets versions add gmail-oauth-client --data-file=<new file> --project=<project-id>`
+3. Re-run `scripts/deploy.sh`.
+4. `gcloud storage rm gs://<project-id>-token/token.json --project=<project-id>`,
+   then sign in again.
+
 ## Project structure
 
 ```text
@@ -223,6 +298,9 @@ GmailReadLaterApp/
 ├── logger.py              # Logging to stdout
 ├── Dockerfile             # Cloud Run container (gunicorn)
 ├── start_app.sh           # Local start script
+├── scripts/               # deploy.sh, required-apis.txt, login-alert.json
+├── deploy.env.example     # Settings template for scripts/deploy.sh
+├── .gcloudignore          # What a source deploy uploads
 ├── requirements.txt       # Runtime dependencies
 ├── requirements-dev.txt   # Test and formatting dependencies
 ├── package.json           # vitest + jsdom for the JS tests
@@ -245,8 +323,8 @@ GmailReadLaterApp/
 └── docs/                  # Architecture, roadmap, setup and deployment guides
 ```
 
-`credentials.json` and `token.json` are created by you and by the OAuth flow.
-Both are git-ignored.
+The `client_secret_*.json` file and `token.json` come from you and from the
+OAuth flow. Both are git-ignored.
 
 ## Routes
 
@@ -302,8 +380,11 @@ library with no network access. Format Python with `black` before committing.
 
 ## Troubleshooting
 
-**"credentials.json not found"** — download the OAuth client JSON from the
-Cloud Console and save it in the project root.
+**"no client_secret_*.json" or "several client_secret_*.json"** — keep exactly
+one downloaded OAuth client file in the project root.
+
+**`client_user_mismatch`** — you signed in with an account other than the one
+that created the Personal-mode project. Only that account can use the app.
 
 **"redirect_uri_mismatch"** — the OAuth client is a Desktop client, or the
 callback URL is not registered. Create a Web application client and add both
@@ -341,8 +422,11 @@ Gmail quota if failures persist.
   on every response.
 - Deployed, `ALLOWED_USER_EMAIL` gates every route to one Google account, and
   the OAuth callback checks which account authorized before it saves a token.
-- `credentials.json`, `token.json` and `.env` are git-ignored. Never commit
-  them.
+- Deployed, the app runs as its own service account, which can read only its
+  three secrets and its token bucket.
+- The `client_secret_*.json` file, `token.json`, `.env` and `deploy.env` are
+  git-ignored, and `.gcloudignore` keeps them out of a source deploy. Never
+  commit them.
 
 Running locally, your mail never leaves your machine. Deployed to Cloud Run,
 messages pass through your own GCP project and the OAuth token is stored in

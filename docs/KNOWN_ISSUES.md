@@ -1237,7 +1237,7 @@ After that the service is cached for the life of the process:
 ```
 
 When the stored refresh token stops working (revoked in the Google account,
-password change, or the consent screen left in Testing), the next access-token
+password change, or six months unused), the next access-token
 refresh raises `google.auth.exceptions.RefreshError` inside a Gmail call. That
 is neither an `HttpError` nor an `OSError`, so `@retry_with_backoff` re-raises
 it at once, and the handlers turn it into a generic 500: "Something went

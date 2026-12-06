@@ -5,7 +5,7 @@ newsletters that arrive in Gmail, organized by hierarchical labels. It
 talks to the Gmail API directly with aggressive batching and caching so
 browsing is fast, runs locally for development, and deploys to **Cloud
 Run** (gunicorn container, scale-to-zero, app-level auth gate, OAuth token
-in GCS) — see [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
+in GCS) — see [Deploy to Cloud Run](../README.md#deploy-to-cloud-run).
 A Firestore-backed sync layer was considered and deferred (batching already
 made browsing fast enough) — see "Decisions taken and not taken" in
 [AGENTS.md](../AGENTS.md).
@@ -122,13 +122,43 @@ toggles rather than leaving them clickable with stale state.
 
 Locally: `python app.py` (Flask dev server, no auth gate, token on disk).
 Deployed: gunicorn (1 worker × 8 threads, non-root) in a `python:3.14-slim`
-container on Cloud Run with `min-instances=0 --max-instances=1`; TLS
-terminated by Cloud Run (`ProxyFix` honors `X-Forwarded-Proto`, not the
-spoofable `-Host`); OAuth client JSON and the Flask secret key mounted from
-Secret Manager; token persisted to GCS. `ALLOWED_USER_EMAIL` enables the
-auth gate: every route requires a session signed in as the owner, and the
-OAuth callback verifies which account was authorized before saving a token.
-Full runbook: [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
+container on Cloud Run, in a Google Cloud project created in Google Auth
+Platform Personal mode, so only the project's creator can authorize the app.
+`scripts/deploy.sh` builds and redeploys it; the steps are in
+[Deploy to Cloud Run](../README.md#deploy-to-cloud-run).
+
+- **Auth gate**: `ALLOWED_USER_EMAIL` makes every route require a session
+  signed in as the owner. The OAuth callback verifies which account was
+  authorized *before* saving a token, so strangers can neither browse nor
+  poison the stored token. `/authorize`, `/oauth2callback`, `/logout` and
+  static assets are the only ungated paths; `/logout` is a POST and still
+  carries CSRF protection.
+- **Identities**: the service runs as its own service account,
+  `gmail-read-later-run`, with no project-wide role. It can read the three
+  secrets and use the token bucket (`objectAdmin`, plus `legacyBucketReader`
+  for the `storage.buckets.get` that `GcsTokenStore` calls). Builds run as a
+  second account, `gmail-read-later-build`, holding only `roles/run.builder`.
+- **Secrets**: Secret Manager holds the OAuth client JSON, mounted read-only
+  at `/secrets/credentials.json`, plus the Flask secret key and the allowed
+  email, exposed as env vars. None of them appears on a command line or in
+  the service's env-var listing.
+- **Token**: lives at `gs://<project-id>-token/token.json` (`GcsTokenStore`),
+  in a bucket with uniform access and public access prevention. Refreshed
+  tokens are written back, so scale-to-zero and redeploys never force a
+  re-login.
+- **Login alert**: every successful sign-in logs one `login-event` line.
+  A Cloud Monitoring log-based alert (`scripts/login-alert.json`) matches it
+  in the service's stdout log and emails the owner. It detects rather than
+  prevents, and pairs with "Sign Out All Devices", which bumps a persisted
+  session epoch and invalidates every session at once.
+- **HTTPS**: Cloud Run terminates TLS. `SECURE_COOKIES=true` marks the
+  session cookie `Secure`, and `ProxyFix` honors `X-Forwarded-Proto`, not the
+  spoofable `-Host`. `APP_BASE_URL` fixes the OAuth redirect URI to the
+  custom domain.
+- **Scale and cost**: `--min=0 --max=1` at the service level, so at most one
+  instance runs, even during a rollout. One small instance at single-user
+  traffic costs about $0 a month.
+- **APIs**: only the APIs in `scripts/required-apis.txt` stay enabled.
 
 ## Security
 
@@ -152,7 +182,8 @@ Full runbook: [CLOUD_RUN_DEPLOYMENT.md](CLOUD_RUN_DEPLOYMENT.md).
   sandbox omits `allow-scripts`, so anything bleach misses is inert.
 - CSRF tokens (Flask-WTF) required on all POST endpoints; internal
   exception detail is logged, never returned to the client.
-- `credentials.json` / `token.json` are git-ignored, local-only files.
+- The `client_secret_*.json` file and `token.json` are git-ignored,
+  local-only files, and `.gcloudignore` keeps them out of a source deploy.
 
 ## Testing
 

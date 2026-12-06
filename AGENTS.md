@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) — see docs/CLOUD_RUN_DEPLOYMENT.md.
+Gmail Read Later App is a Python Flask web application for browsing and managing Gmail emails through a hierarchical label-based interface. It runs on localhost:5000 for development and deploys to Cloud Run (gunicorn container, app-level auth gate, token in GCS) in a Google Auth Platform Personal-mode project, through `scripts/deploy.sh` — see the README's "Deploy to Cloud Run" section.
 
 ## Tech Stack
 
@@ -21,7 +21,7 @@ source .venv/bin/activate
 # Run the app
 python app.py
 
-# Or the start script, which checks credentials.json and .env, then runs
+# Or the start script, which checks .env, then runs
 # `python app.py`. It does nothing with .venv — it expects an active one.
 ./start_app.sh
 
@@ -38,6 +38,10 @@ pip install -r requirements-dev.txt
 ├── gmail_auth.py       # OAuth 2.0 authentication flow
 ├── token_store.py      # Token persistence: local file (dev) or GCS (Cloud Run)
 ├── Dockerfile          # Cloud Run container (gunicorn)
+├── scripts/            # deploy.sh (re-runnable Cloud Run setup),
+│                       # required-apis.txt, login-alert.json
+├── deploy.env.example  # Settings template for scripts/deploy.sh
+├── .gcloudignore       # What a source deploy uploads
 ├── config.py           # Environment-based configuration
 ├── exceptions.py       # Custom exception hierarchy
 ├── logger.py           # Logging module
@@ -47,6 +51,7 @@ pip install -r requirements-dev.txt
 │   └── js/         # message-management.js, message-frame.js,
 │                   # message-status.js
 ├── tests/              # pytest suite (Gmail API faked at HTTP boundary)
+│   ├── fake_gcloud/    # strict fake gcloud for the deploy.sh tests
 │   └── js/             # vitest suite (jsdom)
 ├── CHANGELOG.md        # Release history — the past
 └── docs/
@@ -55,8 +60,8 @@ pip install -r requirements-dev.txt
     ├── KNOWN_ISSUES.md      # KI-nn entries, most severe first
     ├── ENHANCEMENTS.md      # ENH-nn entries, highest priority first
     ├── OPEN_QUESTIONS.md    # UNK-nn entries, decisions first
+    ├── PHASE_RECORD.md      # The phase in flight, if any
     ├── GMAIL_SETUP.md       # Google Cloud project, OAuth client, labels
-    ├── CLOUD_RUN_DEPLOYMENT.md
     ├── MOCKUPS.md           # Screen-by-screen UI reference
     └── architecture.*       # Diagram source, render, generator
 ```
@@ -69,6 +74,7 @@ pip install -r requirements-dev.txt
 | `gmail_manager.py` | Gmail API wrapper: fetching, parsing, labels, caching |
 | `gmail_auth.py` | Web-based OAuth flow with dynamic redirect URIs, credential storage, token refresh |
 | `config.py` | Loads and validates environment variables |
+| `scripts/deploy.sh` | Builds or redeploys the Cloud Run service; reads `deploy.env` as data |
 | `message-management.js` | Selection mode, bulk ops, sorting, UI interactions |
 | `message-status.js` | Message page: read/Read-Later state, the two toggles, auto-mark-as-read |
 
@@ -88,7 +94,7 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
-Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate), `CREDENTIALS_FILE` (Secret Manager mount path), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
+Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate), `CREDENTIALS_FILE` (Secret Manager mount path; unset, the app uses the single `client_secret_*.json` in the working folder), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
 
 ## Code Patterns
 
@@ -229,7 +235,8 @@ When making changes to the codebase:
 
 ## Important Notes
 
-- **credentials.json** and **token.json** are git-ignored and user-specific
+- The OAuth client file (**client_secret_*.json**, Google's download name) and
+  **token.json** are git-ignored and user-specific
 - Email HTML is sanitized with bleach to prevent XSS
 - Labels use `/` delimiter for hierarchy (e.g., `Parent/Child/Grandchild`)
 - The app uses `gmail.modify` OAuth scope (read + modify, no permanent delete)
@@ -288,9 +295,8 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
   squash. The `v<version>` tag goes on the squash commit after the merge. The
   repo does not auto-delete branches.
 - **Deploy is the last release step.** After the tag and branch cleanup,
-  redeploy to Cloud Run from a clean `main` — the command and its caveats are
-  in
-  [docs/CLOUD_RUN_DEPLOYMENT.md](docs/CLOUD_RUN_DEPLOYMENT.md#redeploying-after-code-changes).
+  re-run `scripts/deploy.sh` from a clean `main` — see
+  [Redeploy](README.md#redeploy).
   Then load the site and read the footer: it must show the version just
   tagged. Until that deploy runs, the release exists in git alone and the
   running app is the previous version.
@@ -318,16 +324,15 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 
 ## External Constraints
 
+- **Only the account that created the Google Cloud project can sign in.**
+  The project uses Google Auth Platform Personal mode, which allows no other
+  account, and an existing project cannot be converted to it. Moving the app
+  to another account means a new project.
 - **The Google account must stay out of the Advanced Protection Program.**
-  APP blocks unverified third-party OAuth clients from Gmail scopes, this one
-  included, in every environment. Cloud Run hosting does not change that, and
-  toggling APP around a refresh does not work: enrolment blocks access
-  immediately. Manual hardening steps are in
-  [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md).
-- **The OAuth consent screen must be published "In production."** Left in
-  "Testing", Google expires refresh tokens after 7 days and the app demands a
-  weekly re-login. The app stays unverified either way, which is fine for
-  personal use.
+  APP blocks unverified third-party apps from Gmail data. Google does not say
+  whether a Personal-mode app is exempt, so treat it as blocked. Toggling APP
+  around a refresh does not work: enrolment blocks access immediately. Manual
+  hardening steps are in [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md).
 
 ## Decisions Taken and Not Taken
 
