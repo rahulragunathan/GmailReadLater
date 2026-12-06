@@ -44,6 +44,11 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   [ENH-07](docs/ENHANCEMENTS.md#enh-07).
 - `docs/GMAIL_SETUP.md` describes Personal-mode set-up, and the README gains
   a "Deploy to Cloud Run" section. `docs/architecture.png` is re-rendered.
+- Error pages and API errors now say what failed. An exhausted Gmail quota
+  shows "Rate limit quota exceeded. Wait a minute and try again." Other
+  messages say that Gmail is not responding, that Gmail cannot be reached, or
+  that Gmail refused the request, with its HTTP status. Gmail's own error text
+  is still never shown.
 
 ### Removed
 

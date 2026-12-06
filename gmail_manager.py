@@ -147,15 +147,20 @@ DEFINITIVE_REJECTION_STATUSES = frozenset({400, 401, 403, 404})
 RATE_LIMIT_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded"})
 
 
-def is_transient_http_error(error: HttpError) -> bool:
-    """True for HTTP errors worth retrying: 5xx, 429, or a rate-limit 403."""
+def is_rate_limit_error(error: HttpError) -> bool:
+    """True for a 429, or a 403 whose reason is a rate limit."""
     status = error.resp.status
-    if status >= 500 or status == 429:
+    if status == 429:
         return True
     details = error.error_details if isinstance(error.error_details, list) else []
     return status == 403 and any(
         isinstance(d, dict) and d.get("reason") in RATE_LIMIT_REASONS for d in details
     )
+
+
+def is_transient_http_error(error: HttpError) -> bool:
+    """True for HTTP errors worth retrying: 5xx or a rate limit."""
+    return error.resp.status >= 500 or is_rate_limit_error(error)
 
 
 # HTML sanitization configuration for email content

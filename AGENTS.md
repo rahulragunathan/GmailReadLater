@@ -143,14 +143,14 @@ All API endpoints return:
 - **Session lifecycle**: cookies are HttpOnly + SameSite=Lax (+ Secure when deployed) with a 7-day `PERMANENT_SESSION_LIFETIME`; on successful sign-in `session.clear()` rotates the session (drops any pre-login/attacker-seeded keys → fresh signed cookie, defeats fixation); `POST /logout` clears the session
 - **Login-notification log**: successful sign-in emits a structured `login-event` line (authenticated_user, ip via ProxyFix'd `remote_addr`, user_agent) — a Cloud Monitoring log-based alert matches the `login-event` marker and emails the owner on every login
 - **Response headers**: `add_header` sets CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy` on every response. CSP `script-src` uses a per-request nonce (`csp_nonce()` on `flask.g`, exposed to templates via context processor; no `'unsafe-inline'` for scripts), so only our own nonced inline `<script>` blocks run — no page uses inline `on*=` handlers. `style-src` keeps `'unsafe-inline'` because sanitized email bodies carry inline styles.
-- **Generic errors**: `@api_handler` / `@page_handler` log internal exception detail but return generic messages to the client
+- **Error messages**: `@api_handler` / `@page_handler` log internal exception detail and show the client a message from a fixed set. `describe_gmail_failure()` in `app.py` picks it: rate limit (429), Gmail not responding (5xx), Gmail unreachable (network), or Gmail refused the request with its HTTP status. Anything else gets a generic message. Gmail's own error text is never shown
 - **Thread-safe Gmail transport**: every `HttpRequest` gets a fresh `AuthorizedHttp` via `requestBuilder` (httplib2 is not thread-safe under gunicorn threads); token refreshes are lock-serialized and written back to the token store via `_wrap_credentials_refresh`
 
 ### Decorators Used
 
 - `@app.route()` - Flask routing
 - `@api_handler` - Standardized API error handling and Gmail initialization (JSON routes)
-- `@page_handler` - Gmail init + error handling for HTML page routes (redirects to `/authorize` when auth is needed, generic error page otherwise)
+- `@page_handler` - Gmail init + error handling for HTML page routes (redirects to `/authorize` when auth is needed, error page from `describe_gmail_failure()` otherwise)
 - `@retry_with_backoff()` - Exponential backoff for transient failures (5xx, 429, network errors, and the 403 Gmail returns when a per-user quota runs out; `is_transient_http_error()` decides)
 
 ### Caching
@@ -195,9 +195,10 @@ Custom exceptions in `exceptions.py` map to HTTP status codes:
 - `ValidationError` → 400
 - `AuthenticationError` → 401
 - `NotFoundError` → 404 — raised when a label name cannot be resolved
-- `GmailAPIError` → 502 — `api_handler` translates a `googleapiclient`
-  `HttpError` escaping the manager into this, so one class decides the status
-  code. Gmail's own error text is logged, never returned.
+- `GmailAPIError` → 502, or 429 for a rate limit — `api_handler` translates a
+  `googleapiclient` `HttpError` or a network error escaping the manager into
+  this, with the message and status `describe_gmail_failure()` picks. Gmail's
+  own error text is logged, never returned.
 
 **Single-message writes and the reads behind the message page raise; they do
 not report failure in a return value.** That covers `_modify_message()` and

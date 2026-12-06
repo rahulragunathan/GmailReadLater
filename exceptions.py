@@ -54,7 +54,14 @@ class ErrorMessages:
     # API errors
     LABEL_NOT_FOUND = "Label not found"
     MESSAGE_NOT_FOUND = "Message not found"
-    API_ERROR = "Gmail API error occurred"
+    # Gmail failures, as the owner sees them. A fixed set: Gmail's own error
+    # text stays in the log.
+    RATE_LIMITED = "Rate limit quota exceeded. Wait a minute and try again."
+    GMAIL_UNAVAILABLE = "Gmail is not responding. Try again in a few minutes."
+    GMAIL_UNREACHABLE = "Could not reach Gmail. Check your connection and try again."
+    GMAIL_REFUSED = "Gmail refused the request (HTTP {status})."
+    # Anything else: its text may hold paths or library internals.
+    UNEXPECTED = "Something went wrong."
 
 
 class GmailAppError(Exception):
@@ -90,6 +97,8 @@ class AuthenticationError(GmailAppError):
 class GmailAPIError(GmailAppError):
     """Raised when Gmail API calls fail."""
 
-    def __init__(self, message: str, original_error: Exception = None):
+    def __init__(
+        self, message: str, original_error: Exception = None, status_code: int = 502
+    ):
         self.original_error = original_error
-        super().__init__(message, status_code=502)
+        super().__init__(message, status_code=status_code)

@@ -100,7 +100,10 @@ status lookup looked like "read, not saved".
 Failures now propagate. A transient error (5xx, 429, a rate-limit 403, network) is retried with
 exponential backoff; a persistent one reaches the route, where `api_handler`
 translates a `googleapiclient` `HttpError` into `GmailAPIError` so a single
-exception class decides the 502, and `page_handler` renders an error page.
+exception class decides the status, and `page_handler` renders an error page.
+Both take the message from `describe_gmail_failure()`: a rate limit (429),
+Gmail not responding, Gmail unreachable, or Gmail refused the request with its
+HTTP status (502). Anything else gets a generic message.
 Gmail's own error text is logged and never returned to the client. Transport
 errors that are not `HttpError` — an exhausted timeout, SSL or connection
 failure — still fall through to the generic 500 handler; folding those into

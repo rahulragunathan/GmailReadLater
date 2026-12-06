@@ -202,7 +202,7 @@ def test_sign_out_button_is_title_case(app_module, fake_manager, client, monkeyp
     assert ">Sign out</button>" not in body
 
 
-def gmail_http_error(status=503, message="backend error"):
+def gmail_http_error(status=503, message="backend error", reason=None):
     """A real googleapiclient HttpError, as a live Gmail outage would raise.
 
     Deliberately not a bare RuntimeError: api_handler's pre-existing catch-all
@@ -214,10 +214,71 @@ def gmail_http_error(status=503, message="backend error"):
     import httplib2
     from googleapiclient.errors import HttpError
 
+    error = {"message": message}
+    if reason:
+        error["errors"] = [{"domain": "usageLimits", "reason": reason}]
     return HttpError(
         httplib2.Response({"status": status}),
-        json_lib.dumps({"error": {"message": message}}).encode(),
+        json_lib.dumps({"error": error}).encode(),
     )
+
+
+RATE_LIMITED_TEXT = "Rate limit quota exceeded. Wait a minute and try again."
+
+
+def test_rate_limit_page_says_so(fake_manager, client):
+    # Fails if a quota 403 that outlasted the retries renders the generic
+    # "Something went wrong." page instead of telling the owner to wait.
+    fake_manager.raises = gmail_http_error(403, "Quota exceeded", "rateLimitExceeded")
+    response = client.get("/hierarchy/Media%20Archive")
+    assert response.status_code == 429
+    assert RATE_LIMITED_TEXT in response.get_data(as_text=True)
+
+
+def test_rate_limit_api_says_so(fake_manager, client):
+    # Fails if the JSON error for a quota 403 is the generic Gmail message;
+    # the page's alert() shows this text to the owner.
+    fake_manager.raises = gmail_http_error(403, "Quota exceeded", "rateLimitExceeded")
+    response = client.post("/api/mark-read/m1")
+    assert response.status_code == 429
+    assert response.get_json()["error"] == RATE_LIMITED_TEXT
+
+
+def test_gmail_outage_page_says_gmail_is_not_responding(fake_manager, client):
+    # Fails if a Gmail 5xx renders the generic page.
+    fake_manager.raises = gmail_http_error(503)
+    response = client.get("/hierarchy/Media%20Archive")
+    assert response.status_code == 502
+    assert "Gmail is not responding" in response.get_data(as_text=True)
+
+
+def test_network_failure_page_says_gmail_unreachable(fake_manager, client):
+    # Fails if a dropped connection renders the generic page.
+    fake_manager.raises = ConnectionResetError("reset by peer")
+    response = client.get("/hierarchy/Media%20Archive")
+    assert response.status_code == 502
+    assert "Could not reach Gmail" in response.get_data(as_text=True)
+
+
+def test_other_gmail_refusal_names_the_status_only(fake_manager, client):
+    # Fails if the page hides the status, or if Gmail's own error text leaks.
+    fake_manager.raises = gmail_http_error(
+        403, "secret-internal-detail", "insufficientPermissions"
+    )
+    response = client.post("/api/mark-read/m1")
+    assert response.status_code == 502
+    assert response.get_json()["error"] == "Gmail refused the request (HTTP 403)."
+    assert "secret-internal-detail" not in response.get_data(as_text=True)
+
+
+def test_unknown_page_error_stays_generic(fake_manager, client):
+    # Fails if an unclassified exception's text reaches the browser.
+    fake_manager.raises = RuntimeError("/srv/internal/path")
+    response = client.get("/hierarchy/Media%20Archive")
+    assert response.status_code == 500
+    body = response.get_data(as_text=True)
+    assert "Something went wrong." in body
+    assert "/srv/internal/path" not in body
 
 
 SINGLE_MESSAGE_ENDPOINTS = [
@@ -270,7 +331,7 @@ def test_ki_02_hierarchy_renders_error_when_listing_fails(fake_manager, client):
     # exactly like a genuinely empty label — instead of an error page.
     fake_manager.raises = gmail_http_error()
     response = client.get("/hierarchy/Media%20Archive")
-    assert response.status_code == 500
+    assert response.status_code == 502
     assert "No folders or emails at this level" not in response.get_data(as_text=True)
 
 
