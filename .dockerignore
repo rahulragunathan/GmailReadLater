@@ -1,5 +1,7 @@
 # Secrets — never bake into the image (mounted/env at runtime)
-credentials.json
+credentials*
+client_secret_*.json
+deploy.env
 token.json
 .env
 

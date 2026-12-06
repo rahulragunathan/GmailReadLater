@@ -25,8 +25,9 @@ class TestConfigDefaults:
     def test_allowed_user_email_defaults_to_none(self):
         assert Config.ALLOWED_USER_EMAIL is None
 
-    def test_credentials_file_default(self):
-        assert Config.CREDENTIALS_FILE == "credentials.json"
+    def test_credentials_file_defaults_to_none(self):
+        # Fails if a fixed default name hides the client_secret_*.json lookup.
+        assert Config.CREDENTIALS_FILE is None
 
     def test_token_file_default(self):
         assert Config.TOKEN_FILE == "token.json"

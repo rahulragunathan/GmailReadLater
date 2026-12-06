@@ -10,14 +10,6 @@ cd "$(dirname "$0")"
 
 echo "Starting Gmail Read Later App..."
 
-if [ ! -f "credentials.json" ]; then
-    echo ""
-    echo "ERROR: credentials.json not found."
-    echo "Follow the setup instructions in docs/GMAIL_SETUP.md"
-    echo ""
-    exit 1
-fi
-
 if [ ! -f ".env" ]; then
     echo "Creating .env from .env.example..."
     cp .env.example .env

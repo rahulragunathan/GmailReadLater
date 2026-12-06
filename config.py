@@ -29,7 +29,8 @@ Environment Variables (deployment only — set on Cloud Run, not in `.env`):
     PORT: Listen port (default 5000)
     SECURE_COOKIES: Marks the session cookie Secure (default False)
     CREDENTIALS_FILE: Path to the OAuth client JSON, a Secret Manager mount
-        when deployed (default "credentials.json")
+        when deployed. Unset locally: the app then uses the one
+        client_secret_*.json in the working directory
     TOKEN_FILE: Path to the local token file (default "token.json"); ignored
         when TOKEN_GCS_BUCKET is set
     TOKEN_GCS_BUCKET: Switches token storage from a local file to a GCS
@@ -94,7 +95,7 @@ class Config:
     # SECURE_COOKIES: mark session cookies Secure (https-only deployments)
     SECURE_COOKIES = os.getenv("SECURE_COOKIES", "False").lower() == "true"
     # Credential/token locations (Secret Manager mount + GCS on Cloud Run)
-    CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE", "credentials.json")
+    CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE") or None
     TOKEN_FILE = os.getenv("TOKEN_FILE", "token.json")
     TOKEN_GCS_BUCKET = os.getenv("TOKEN_GCS_BUCKET") or None
 
