@@ -150,16 +150,20 @@ read_enabled_apis() {
   done < <(g services list --enabled --format="value(config.name)")
 }
 
+# The required APIs this run had to enable. A dry run has not enabled them,
+# so it cannot read anything those APIs serve (see api_ready).
+MISSING_APIS=()
+
 sync_apis() {
-  local missing=() unlisted=() api answer=""
+  local unlisted=() api answer=""
   read_enabled_apis
 
   for api in "${KEEP_APIS[@]}"; do
-    contains "$api" ${ENABLED[@]+"${ENABLED[@]}"} || missing+=("$api")
+    contains "$api" ${ENABLED[@]+"${ENABLED[@]}"} || MISSING_APIS+=("$api")
   done
-  if [ ${#missing[@]} -gt 0 ]; then
-    echo "==> Enabling ${#missing[@]} required API(s)"
-    mutate services enable "${missing[@]}"
+  if [ ${#MISSING_APIS[@]} -gt 0 ]; then
+    echo "==> Enabling ${#MISSING_APIS[@]} required API(s)"
+    mutate services enable "${MISSING_APIS[@]}"
   fi
 
   for api in ${ENABLED[@]+"${ENABLED[@]}"}; do
@@ -263,6 +267,12 @@ exists() {
   esac
 }
 
+# api_ready <name>: false only in a dry run that would first enable the API.
+# Everything that API serves is then known not to exist yet.
+api_ready() {
+  ! $DRY_RUN || ! contains "$1.googleapis.com" ${MISSING_APIS[@]+"${MISSING_APIS[@]}"}
+}
+
 require_email() {
   [ -n "${ALLOWED_USER_EMAIL+set}" ] ||
     die "ALLOWED_USER_EMAIL is needed to create $1 (deploy.env or environment)"
@@ -270,7 +280,7 @@ require_email() {
 
 ensure_service_account() {
   local name="$1" email="$2" display="$3"
-  exists iam service-accounts describe "$email" && return 0
+  api_ready iam && exists iam service-accounts describe "$email" && return 0
   echo "==> Creating service account $name"
   create "$email" iam service-accounts create "$name" --display-name="$display"
 }
@@ -332,8 +342,10 @@ create_secret() {
 }
 
 ensure_secrets() {
-  local present file
-  present="$(g secrets list --format="value(name.basename())")"
+  local present="" file
+  if api_ready secretmanager; then
+    present="$(g secrets list --format="value(name.basename())")"
+  fi
   if ! grep -qxF "$SECRET_CLIENT" <<<"$present"; then
     file="$(client_secret_file)"
     create_secret "$SECRET_CLIENT" --file "$file"
@@ -348,13 +360,13 @@ ensure_secrets() {
 # ensure_binding <projects|secrets|bucket> <resource> <role> <member>
 # Grants the role unless the policy already has it, so a rerun stays quiet.
 ensure_binding() {
-  local kind=() resource="$2" role="$3" member="$4" extra=() policy
+  local kind=() api resource="$2" role="$3" member="$4" extra=() policy
   case "$1" in
-    projects) kind=(projects) extra=(--condition=None) ;;
-    secrets) kind=(secrets) ;;
-    bucket) kind=(storage buckets) ;;
+    projects) kind=(projects) api=cloudresourcemanager extra=(--condition=None) ;;
+    secrets) kind=(secrets) api=secretmanager ;;
+    bucket) kind=(storage buckets) api=storage ;;
   esac
-  if ! contains "$resource" ${NEW[@]+"${NEW[@]}"}; then
+  if api_ready "$api" && ! contains "$resource" ${NEW[@]+"${NEW[@]}"}; then
     policy="$(g "${kind[@]}" get-iam-policy "$resource" \
       --flatten="bindings[].members" --format="value(bindings.role,bindings.members)")"
     grep -qxF "$role"$'\t'"$member" <<<"$policy" && return 0

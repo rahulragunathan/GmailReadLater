@@ -21,6 +21,15 @@ STATE_PATH = os.environ["FAKE_GCLOUD_STATE"]
 LOG_PATH = os.environ["FAKE_GCLOUD_LOG"]
 
 
+# Commands that need an API the new project does not enable by default.
+API_FOR_COMMAND = [
+    (("secrets",), "secretmanager.googleapis.com"),
+    (("iam",), "iam.googleapis.com"),
+    (("projects",), "cloudresourcemanager.googleapis.com"),
+    (("run",), "run.googleapis.com"),
+]
+
+
 def load_state():
     with open(STATE_PATH, encoding="utf-8") as f:
         return json.load(f)
@@ -90,6 +99,13 @@ def main():
 
     cmd = tuple(positional)
     head2, head3, head4 = cmd[:2], cmd[:3], cmd[:4]
+
+    # Like the real API, a call to a service the project has not enabled fails.
+    for prefix, api in API_FOR_COMMAND:
+        if cmd[: len(prefix)] == prefix and api not in state["enabled"]:
+            fail(
+                f"ERROR: {api} has not been used in project {project}: SERVICE_DISABLED"
+            )
 
     if head2 == ("services", "list") and "enabled" in flags:
         for api in state["enabled"]:
