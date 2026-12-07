@@ -25,8 +25,8 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-06 (public-repo readiness: KI-22, KI-28 and
-UNK-09 closed, ENH-10 trimmed; KI-32 to KI-37 filed from the release review)
+**Last Updated**: 2026-12-06 (repository public: ENH-10 reduced to branch
+auto-deletion, ENH-11 filed for the dismissed CodeQL alerts)
 
 ## Status
 
@@ -92,9 +92,10 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
 | [ENH-08](ENHANCEMENTS.md#enh-08) | Run the test suites in CI on every pull request | High | ~2 hours |
-| [ENH-10](ENHANCEMENTS.md#enh-10) | Tighten the GitHub repository settings | High | ~1 hour |
 | [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
 | [ENH-09](ENHANCEMENTS.md#enh-09) | Show attachments and inline images | Low | ~2 days |
+| [ENH-10](ENHANCEMENTS.md#enh-10) | Tighten the GitHub repository settings | Low | ~5 minutes |
+| [ENH-11](ENHANCEMENTS.md#enh-11) | Revisit the code behind the dismissed CodeQL alerts | Low | ~half a day |
 
 ## Open Questions
 

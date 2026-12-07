@@ -189,50 +189,6 @@ works, but CI starts from a clean checkout.
 
 ---
 
-<a id="enh-10"></a>
-
-## ENH-10 — Tighten the GitHub repository settings
-
-**Priority:** High · **Effort:** ~1 hour
-**Where:** [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
-**Source:** handoff from a cloud session, 2026-12-04
-
-### What It Is
-
-Repository settings the owner applies by hand in GitHub:
-
-- Allow **squash merges only**. Linear history already rejects merge commits.
-  Optionally turn on automatic head-branch deletion, and then update the
-  sentence in `AGENTS.md` that says the repository does not auto-delete
-  branches.
-- Keep branch protection as it is, and add the CI check from
-  [ENH-08](#enh-08) once it exists. No required reviews or signed commits for
-  a single maintainer, and no auto-merge, Dependabot included.
-- **Once the repository is public:** turn on CodeQL default setup (Python,
-  JavaScript, Actions), secret scanning with push protection, and private
-  vulnerability reporting. The first two are paid add-ons for a private
-  repository; the third exists only for public ones. CodeQL reports findings
-  and does not block a merge unless a code-scanning rule on `main` requires
-  it.
-
-### Why It Matters
-
-The merge-method setting and branch deletion remove two manual steps from
-every release. Code and secret scanning report a vulnerable pattern or a
-leaked secret. Push protection blocks a push that contains a detected,
-supported secret type, subject to the bypass policy; it does not cover every
-credential this app uses. High
-only by the security floor.
-
-### Notes For The Work
-
-- No code changes, except the `AGENTS.md` sentence if branch deletion is
-  turned on.
-- Read each setting back after changing it. Dependabot security updates
-  were already on when read back on 2026-12-06.
-
----
-
 <a id="enh-06"></a>
 
 ## ENH-06 — Dark mode, with a sun/moon toggle
@@ -321,3 +277,79 @@ iframe's CSP inheritance in mind before letting `cid:` images load from it.
 Review the route as security-sensitive code, the way the sanitizer is
 reviewed. Attachment-backed text bodies are the same API call and belong in
 the same pass as [KI-07](KNOWN_ISSUES.md#ki-07)'s attachment half.
+
+---
+
+<a id="enh-10"></a>
+
+## ENH-10 — Tighten the GitHub repository settings
+
+**Priority:** Low · **Effort:** ~5 minutes
+**Where:** [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
+**Source:** handoff from a cloud session, 2026-12-04
+
+### What It Is
+
+One setting is left: turn on automatic head-branch deletion, so GitHub
+deletes a pull request's branch when it merges. Then update the sentence in
+`AGENTS.md` that says the repository does not auto-delete branches. Making the
+CI check required belongs to [ENH-08](#enh-08).
+
+### Why It Matters
+
+It removes a manual step from every release. Low: deleting the branch by hand
+works, and a merged branch left behind does no harm.
+
+### Notes For The Work
+
+- No code changes beyond the `AGENTS.md` sentence.
+- A deleted branch can be restored from its pull request page.
+
+---
+
+<a id="enh-11"></a>
+
+## ENH-11 — Revisit the code behind the dismissed CodeQL alerts
+
+**Priority:** Low · **Effort:** ~half a day
+**Where:** [tests/test_deploy_script.py](../tests/test_deploy_script.py) — `def positional_of(argv)`, [gmail_manager.py](../gmail_manager.py) — `r"<script[^>]*>.*?</script>"`, [token_store.py](../token_store.py) — `class LocalFileTokenStore`
+**Source:** CodeQL default setup, first scan, 2026-12-06
+
+### What It Is
+
+The first CodeQL scan after the repository went public raised nine alerts.
+All nine were dismissed on 2026-12-06 because none is an exploitable defect,
+but each points at code that could be written so the question does not come
+up:
+
+- **Six in test code.** Five "incomplete URL substring sanitization" alerts
+  are `in` checks on URLs in assertions (`tests/test_deploy_script.py`,
+  `tests/test_cloud_run_config.py`), and one "clear-text logging" alert is the
+  fake `gcloud` echoing its arguments. Ask whether each test needs a URL
+  substring at all, or could compare parsed values or whole strings, and
+  whether the deploy-script tests need a fake as large as `tests/fake_gcloud`.
+- **The `<script>` pre-pass in `sanitize_html`.** A regex removes `<script>`
+  blocks before bleach so their text does not survive as visible text. bleach
+  removes the tag itself and the email iframe runs no scripts, so the regex
+  is cosmetic. An html5lib-based pass, or a bleach filter that drops the
+  element with its children, would remove the pattern CodeQL flags.
+- **Logging the credentials file path.** `get_authorization_url()` logs the
+  path when the file is missing. It is a path, not a secret; logging only the
+  file name, or nothing, ends the alert.
+- **The local token file.** `LocalFileTokenStore` stores `token.json` in
+  clear text by design. [KI-18](KNOWN_ISSUES.md#ki-18) tracks its
+  permissions; the keychain is the alternative for local use.
+
+### Why It Matters
+
+A dismissed alert does not come back for the same code, but a new alert of
+the same kind would sit beside these and be easier to wave through. Code that
+does not raise the alert keeps the CodeQL list meaningful. Low: none of the
+nine is exploitable.
+
+### Notes For The Work
+
+- Reopen an alert in GitHub's Security tab if its code changes in a way that
+  makes it matter.
+- Change the sanitizer only with the full sanitizer suite green, as AGENTS.md
+  requires for that path.
