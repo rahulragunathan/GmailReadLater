@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-06
+
 ### Security
 
 - The auth gate fails closed. The app refuses to start when its settings say
@@ -19,6 +21,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   clears all 17 Dependabot alerts in their dependencies (`vite`, `undici`,
   `@vitest/mocker`, `source-map-js`). None of them shipped in the container.
   Closes [KI-28](docs/KNOWN_ISSUES.md#ki-28).
+
+### Changed
+
+- The repository is ready to go public. A code comment's example Tailscale
+  address is now a documentation address, and the 1.0.0 note no longer names
+  the live domain. History stays as it is: it holds no secret, and the
+  reasons are under "Decisions taken and not taken" in `AGENTS.md`. Closes
+  [UNK-09](docs/OPEN_QUESTIONS.md#unk-09).
 
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 
@@ -568,7 +578,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...v1.2.0
 [1.1.9]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.7...v1.1.8

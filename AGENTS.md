@@ -450,3 +450,17 @@ iframe document contains only the attacker's own email: there is no session
 token, CSRF token or app state rendered inside it to steal. Overlay and
 clickjacking attempts are confined to the frame's own rectangle, and
 pathological CSS costs one tab in a single-user app.
+
+### Rewriting history before the repository goes public — not taken (2026-12-06)
+
+History holds the owner's Gmail address as commit author, the live custom
+domain, a second subdomain, a retired Tailscale address and the old GCP
+project ID. None is a secret: a scan of every commit found no token, key or
+credential. Removing them would mean `git filter-repo` and a new repository,
+because GitHub keeps each pull request's head ref and only GitHub Support can
+purge it. That cost buys nothing. The owner is fine with the address being
+public, a domain with a trusted TLS certificate is already listed in public
+certificate-transparency logs, the Tailscale address is retired, and a deleted
+project ID is never reused. The auth gate, which fails closed since 1.2.1, is
+what protects the deployment, not the obscurity of its domain. The current
+files were cleaned of the domain and the Tailscale address instead.

@@ -25,8 +25,8 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-06 (public-repo readiness: KI-22 and KI-28
-closed, ENH-10 trimmed)
+**Last Updated**: 2026-12-06 (public-repo readiness: KI-22, KI-28 and
+UNK-09 closed, ENH-10 trimmed)
 
 ## Status
 
@@ -38,8 +38,7 @@ are the next fixes. Second, a set of deployment and session hardening items,
 all High under the security floor and all Rare. Third, the folder view's list
 controls, where KI-10, KI-11, KI-23 and UNK-01 share one root cause: controls
 that act on the loaded page while the page claims to show the label. ENH-08
-(CI) is cheap and makes every later fix safer. Before the repository goes
-public, UNK-09 needs a decision on history.
+(CI) is cheap and makes every later fix safer.
 
 ## Known Issues
 
@@ -97,7 +96,6 @@ questions come first within their kind and are marked on their Kind line in
 
 | ID | Question | Kind |
 | ---- | ---------- | ------ |
-| [UNK-09](OPEN_QUESTIONS.md#unk-09) | How should personal identifiers be removed before the repository goes public? | Decision |
 | [UNK-01](OPEN_QUESTIONS.md#unk-01) | Should the list controls act on the whole label, or on what is loaded? | Decision |
 | [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification |
 | [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification |

@@ -206,10 +206,9 @@ Repository settings the owner applies by hand in GitHub:
 - Keep branch protection as it is, and add the CI check from
   [ENH-08](#enh-08) once it exists. No required reviews or signed commits for
   a single maintainer, and no auto-merge, Dependabot included.
-- **If the repository goes public** ([UNK-09](OPEN_QUESTIONS.md#unk-09)):
-  turn on CodeQL default setup (Python, JavaScript, Actions), secret scanning
+- **Once the repository is public:** turn on CodeQL default setup (Python, JavaScript, Actions), secret scanning
   with push protection, and private vulnerability reporting. In a private
-  repository they are paid add-ons, so skip them there.
+  repository they are paid add-ons.
 
 ### Why It Matters
 
