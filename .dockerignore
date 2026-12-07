@@ -11,9 +11,8 @@ token*.json
 venv/
 tests/
 pytest.ini
-requirements-dev.txt
 
-# JavaScript test harness — the image installs requirements.txt with pip and
+# JavaScript test harness — the image installs uv.lock's runtime packages and
 # never runs npm, so the JS tree stays provably out of production.
 node_modules
 package.json

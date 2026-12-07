@@ -9,8 +9,9 @@ Gmail Read Later is a Python Flask web application for browsing and managing Gma
 - **Backend**: Python 3.14+ with Flask 3.x
 - **Gmail Integration**: Google API Python Client with OAuth 2.0
 - **Frontend**: Jinja2 templates, vanilla JavaScript, CSS3
-- **Environment**: a virtualenv at `.venv`, git-ignored, activated before any
-  command below
+- **Environment**: uv; `pyproject.toml` lists the dependencies and `uv.lock`
+  pins all of them with hashes. A virtualenv at `.venv`, git-ignored,
+  activated before any command below
 
 ## Quick Commands
 
@@ -25,10 +26,17 @@ python app.py
 # `python app.py`. It does nothing with .venv — it expects an active one.
 ./start_app.sh
 
-# Install or update dependencies
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
+# Install exactly what uv.lock records, dev tools included
+uv sync
+
+# Add or upgrade a package; commit pyproject.toml and uv.lock together
+uv add <package>                    # --dev for a test or formatting tool
+uv lock --upgrade-package <package>
 ```
+
+The dev tools (pytest, pytest-mock, Black) are pinned exactly in
+`pyproject.toml`, so CI and every local `.venv` run the same versions; new
+ones arrive through Dependabot's grouped PR.
 
 ## Project Structure
 
@@ -37,7 +45,9 @@ pip install -r requirements-dev.txt
 ├── gmail_manager.py    # Core Gmail API operations, caching, retries
 ├── gmail_auth.py       # OAuth 2.0 authentication flow
 ├── token_store.py      # Token persistence: local file (dev) or GCS (Cloud Run)
-├── Dockerfile          # Cloud Run container (gunicorn)
+├── Dockerfile          # Cloud Run container (gunicorn), installs uv.lock
+├── pyproject.toml      # Dependencies, for uv
+├── uv.lock             # Every package pinned with its hash
 ├── scripts/            # deploy.sh (re-runnable Cloud Run setup),
 │                       # required-apis.txt, login-alert.json
 ├── deploy.env.example  # Settings template for scripts/deploy.sh
@@ -259,8 +269,7 @@ npm test                # JavaScript (vitest + jsdom); npm install first
 - The Gmail API is faked at the HTTP boundary (`HttpMockSequence` + static discovery in `tests/conftest.py`), so tests exercise the real client-library code paths with no network access.
 - Flask route tests inject `FakeGmailManager` (see `tests/conftest.py`); CSRF is disabled in test config.
 - **JS tests** (`tests/js/`, `vitest.config.js`): `message-management.js` is a classic IIFE script (no ES exports), so tests load it via `readFileSync` + `new Function` into a jsdom DOM and drive the public `initializeMessageManagement()` API. `node_modules` is gitignored (no trailing slash, so the pattern also matches a symlink); `package.json` pins vitest + jsdom.
-- Dev dependencies: `pip install -r requirements-dev.txt` (Python);
-  `npm install` (JS).
+- Dev dependencies: `uv sync` (Python); `npm install` (JS).
 
 Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end check before each phase is committed.
 
@@ -295,8 +304,10 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
   too. Every change lands by pull request, and `main` requires linear history
   and resolved conversations but no approving review. Linear history rejects
   merge commits even though the repo setting allows them, so a PR lands by
-  squash. The `v<version>` tag goes on the squash commit after the merge. The
-  repo does not auto-delete branches.
+  squash. A merge also needs the `python`, `js` and
+  `container` jobs of `.github/workflows/ci.yml` to pass. The `v<version>` tag goes on the squash
+  commit after the merge. GitHub deletes the remote branch on merge; delete
+  the local one yourself.
 - **Deploy is the last release step.** After the tag and branch cleanup,
   re-run `scripts/deploy.sh` from a clean `main` — see
   [Redeploy](README.md#redeploy).

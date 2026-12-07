@@ -182,8 +182,8 @@ was changed.
 checklist is short and the rendering path changes rarely) or add Playwright,
 at the cost of a browser download and a slower suite. Revisit when the
 rendering path next changes; one change verified by hand is reasonable, a
-pattern of them is not. If [ENH-08](ENHANCEMENTS.md#enh-08) lands, a
-Playwright job in CI becomes cheaper to keep.
+pattern of them is not. CI already runs both suites on every pull request,
+so a Playwright job there would be cheap to keep.
 
 ---
 

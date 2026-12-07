@@ -9,8 +9,8 @@
 # noise this file exists to stop.
 version: 2
 updates:
-  # Python runtime and dev dependencies (requirements.txt, requirements-dev.txt).
-  - package-ecosystem: pip
+  # Python runtime and dev dependencies (pyproject.toml, uv.lock).
+  - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
@@ -41,7 +41,7 @@ updates:
         patterns:
           - "*"
 
-  # Base image for the Cloud Run container.
+  # The Dockerfile's base image and its uv stage.
   - package-ecosystem: docker
     directory: /
     schedule:
@@ -53,6 +53,22 @@ updates:
         patterns:
           - "*"
       docker-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
+  # Actions used by .github/workflows/ci.yml, pinned by SHA.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security:
         applies-to: security-updates
         patterns:
           - "*"

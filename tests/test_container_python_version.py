@@ -41,3 +41,13 @@ def test_readme_prerequisite_matches_the_container():
 def test_agents_md_tech_stack_matches_the_container():
     agents_md = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert f"Python {container_python_version()}+ with Flask" in agents_md
+
+
+def test_pyproject_requires_the_container_python():
+    """uv resolves the lock for `requires-python`. A floor below the
+    container's version lets the lock pick packages built for a Python the
+    app never runs on; a floor above it makes the image build fail."""
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["requires-python"] == f">={container_python_version()}"

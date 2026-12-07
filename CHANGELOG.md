@@ -7,6 +7,28 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-06
+
+### Added
+
+- CI. A GitHub Actions workflow runs `pytest` and `black --check` on the
+  Python version the Dockerfile builds from, `npm test` on Node 24, and a
+  container build with an import check, for every pull request and every push
+  to `main`. `main` requires all three jobs to pass. Dependabot now also updates the workflow's actions, which are pinned
+  by commit SHA. Closes ENH-08.
+
+### Changed
+
+- The test suite runs from a clean checkout with no `.env`: `tests/conftest.py`
+  sets a test secret key before `config` loads.
+- GitHub deletes a pull request's branch when it merges. Closes ENH-10.
+- Dependencies are managed with uv. `pyproject.toml` replaces
+  `requirements.txt` and `requirements-dev.txt`, and `uv.lock` pins every
+  package, indirect ones included, with its hash. The container, CI and a local
+  `uv sync` install exactly that set, so a redeploy of the same commit ships
+  the same packages. The dev tools (pytest, pytest-mock, Black) are pinned
+  exactly. Dependabot updates the lock.
+
 ## [1.2.2] - 2026-12-06
 
 ### Changed
@@ -605,7 +627,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...v1.2.0

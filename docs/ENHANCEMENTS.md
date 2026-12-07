@@ -144,51 +144,6 @@ images also removes the trigger for [KI-20](KNOWN_ISSUES.md#ki-20).
 
 ---
 
-<a id="enh-08"></a>
-
-## ENH-08 — Run the test suites in CI on every pull request
-
-**Priority:** High · **Effort:** ~2 hours
-**Where:** [.github/dependabot.yml](../.github/dependabot.yml) — `package-ecosystem: pip`, [README.md](../README.md) — `npm test                # JavaScript` · **Regression Net:** `pytest`, `npm test`
-**Source:** in-session code review, 2026-12-02
-
-### What It Is
-
-A GitHub Actions workflow that runs `pytest` and `npm test` on every pull
-request and every push to `main`, and a branch-protection rule on `main` that
-requires it to pass. Include `black --check` on the Python files, since the
-project already formats with Black.
-
-### Why It Matters
-
-`main` is protected and every change lands by pull request, but nothing runs
-the tests on those pull requests. Dependabot opens grouped weekly updates for
-pip, npm and the Docker base image, and two of them (the Python 3.14 base image
-and the 12-package Python group) were merged for 1.1.8 with the suite run by
-hand. As updates keep arriving weekly, a manual run is the only thing between
-a breaking dependency and the deployed app.
-
-There is a smaller gap on a fresh clone: `pytest` cannot collect without a
-`.env`, because `config.py` raises at import when neither `FLASK_SECRET_KEY`
-nor `FLASK_DEBUG=true` is set. Observed on 2026-12-02: five collection errors
-ending in `ValueError: FLASK_SECRET_KEY environment variable is required in
-production.` The README's set-up creates `.env` first, so the documented path
-works, but CI starts from a clean checkout.
-
-### Notes For The Work
-
-- Set `FLASK_DEBUG=true` (or a throwaway `FLASK_SECRET_KEY`) in the workflow's
-  `env`, or set it in `tests/conftest.py` before `config` is imported so a bare
-  `pytest` works anywhere. The second is better: it fixes contributors too.
-- Pin the Python version to the Dockerfile's `FROM` line.
-  `tests/test_container_python_version.py` already treats that line as the
-  source of truth.
-- Use `npm ci`, not `npm install`, so the lockfile decides the JS tree.
-- The suites need no network: Gmail is faked at the HTTP boundary.
-- Once the workflow is green, add it as a required status check on `main`.
-
----
-
 <a id="enh-06"></a>
 
 ## ENH-06 — Dark mode, with a sun/moon toggle
@@ -277,33 +232,6 @@ iframe's CSP inheritance in mind before letting `cid:` images load from it.
 Review the route as security-sensitive code, the way the sanitizer is
 reviewed. Attachment-backed text bodies are the same API call and belong in
 the same pass as [KI-07](KNOWN_ISSUES.md#ki-07)'s attachment half.
-
----
-
-<a id="enh-10"></a>
-
-## ENH-10 — Tighten the GitHub repository settings
-
-**Priority:** Low · **Effort:** ~5 minutes
-**Where:** [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
-**Source:** handoff from a cloud session, 2026-12-04
-
-### What It Is
-
-One setting is left: turn on automatic head-branch deletion, so GitHub
-deletes a pull request's branch when it merges. Then update the sentence in
-`AGENTS.md` that says the repository does not auto-delete branches. Making the
-CI check required belongs to [ENH-08](#enh-08).
-
-### Why It Matters
-
-It removes a manual step from every release. Low: deleting the branch by hand
-works, and a merged branch left behind does no harm.
-
-### Notes For The Work
-
-- No code changes beyond the `AGENTS.md` sentence.
-- A deleted branch can be restored from its pull request page.
 
 ---
 
