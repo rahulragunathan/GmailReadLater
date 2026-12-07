@@ -12,15 +12,20 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Security
 
 - The auth gate fails closed. The app refuses to start when its settings say
-  it is internet-facing (`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`,
-  `SECURE_COOKIES` or a non-loopback `HOST`) but `ALLOWED_USER_EMAIL` is
-  missing or blank. Before, it served the mailbox to anyone with the URL.
-  `AUTH_GATE_DISABLED=true` runs it ungated on purpose. An empty `HOST` now
-  means loopback. Closes [KI-22](docs/KNOWN_ISSUES.md#ki-22).
+  it is internet-facing but `ALLOWED_USER_EMAIL` is missing or blank. Before,
+  it served the mailbox to anyone with the URL. The signals are
+  `TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL` (any case, surrounding space
+  ignored), `SECURE_COOKIES`, a `HOST` that is not loopback, and Cloud Run's
+  own `K_SERVICE`. The Dockerfile now sets `HOST=0.0.0.0`, which is what
+  gunicorn binds, so any container run counts. There is no opt-out. An empty
+  `HOST` now means loopback. Closes KI-22.
+- `FLASK_DEBUG` is refused on a `HOST` that is not loopback, because Flask's
+  debugger runs arbitrary Python for whoever reaches it.
 - The JavaScript test tools move to vitest 5.1.2 and jsdom 30.1.3, which
   clears all 17 Dependabot alerts in their dependencies (`vite`, `undici`,
   `@vitest/mocker`, `source-map-js`). None of them shipped in the container.
-  Closes [KI-28](docs/KNOWN_ISSUES.md#ki-28).
+  `package.json` now declares the Node range the new tree needs:
+  22.22.2+, 24.15.0+ or 26+. Closes KI-28.
 
 ### Changed
 
@@ -28,7 +33,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   address is now a documentation address, and the 1.0.0 note no longer names
   the live domain. History stays as it is: it holds no secret, and the
   reasons are under "Decisions taken and not taken" in `AGENTS.md`. Closes
-  [UNK-09](docs/OPEN_QUESTIONS.md#unk-09).
+  UNK-09.
+- Roadmap entries from the release's external review:
+  [KI-32](docs/KNOWN_ISSUES.md#ki-32) (settings `Config` accepts that weaken
+  the gate), [KI-33](docs/KNOWN_ISSUES.md#ki-33) (the local server trusts any
+  `Host`), [KI-34](docs/KNOWN_ISSUES.md#ki-34) (error text can trigger the
+  login alert), [KI-35](docs/KNOWN_ISSUES.md#ki-35) (saved credentials lose
+  their expiry) and [KI-36](docs/KNOWN_ISSUES.md#ki-36) (a malformed token
+  record blocks recovery). KI-12 and KI-18 each gain a cause.
 
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 

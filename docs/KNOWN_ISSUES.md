@@ -355,8 +355,13 @@ trades a working feature for a partial fix.
 
 ### What Happens
 
-Two ways the persisted session epoch loses its value, both ending with revoked
-sessions becoming valid again.
+Three ways revoked sessions become valid again. The third came from the 1.2.1
+review (gpt-6.2-sol:high): `get_session_epoch()` caches the epoch for the
+life of the process, so a second instance that loaded the old epoch keeps
+accepting pre-revocation sessions after another instance saves the new one.
+Cloud Run can briefly run two instances during a rollout despite `--max=1`,
+and a tagged revision outside the traffic split does not count toward the
+cap.
 
 **The cache is raised before the write.**
 
@@ -621,6 +626,12 @@ empty or half-written `token.json` and no way back except a full re-auth. And
 the file is created at `0666 & ~umask`, which is `0644` under the usual `022`.
 `token.json` holds a refresh token granting full `gmail.modify` access.
 
+The 1.2.1 review (gpt-6.2-sol:high) added a third: `open(..., "w")` follows a
+symlink, so a link planted at the token path (or the local session-epoch path,
+which uses the same class) truncates and overwrites its target. Atomic
+replacement fixes this too, since it swaps the directory entry instead of
+opening the target.
+
 This is the local development path. Deployed, `GcsTokenStore` is used instead
 and bucket IAM governs access.
 
@@ -875,6 +886,173 @@ Force a new revision explicitly (an env-var change such as a rotation date),
 wait until it serves all traffic, then delete the token from the configured
 bucket and sign in. Revoking the old client's grant at Google makes the order
 not matter.
+
+---
+
+<a id="ki-32"></a>
+
+## KI-32 — Settings `Config` accepts that weaken or break the auth gate
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [config.py](../config.py) — `SECRET_KEY = _secret_key`, [config.py](../config.py) — `ALLOWED_USER_EMAIL = (os.getenv(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+A grouped entry: values `Config` accepts at start-up that leave the gate
+weaker than it looks, or lock the owner out.
+
+- **The built-in debug key is accepted when supplied explicitly.** Setting
+  `FLASK_SECRET_KEY` to the published debug fallback passes, even with
+  `ALLOWED_USER_EMAIL` set. Anyone can then forge an owner session cookie.
+- **Any non-empty owner value is accepted.** `deploy.sh` validates a new
+  email, but start-up does not check the value delivered from an existing
+  secret. A value such as `owner` boots a service that rejects the real
+  account.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Import `config` with `ALLOWED_USER_EMAIL=owner@example.com` and
+   `FLASK_SECRET_KEY` set to the debug fallback string. It imports cleanly; it
+   should refuse.
+2. Import it with `ALLOWED_USER_EMAIL=owner` and a random key. It imports
+   cleanly; it should name the invalid setting.
+
+### Example Scenario
+
+A secret version is recreated by hand with a typo in the address. The service
+deploys and passes its health check, and every sign-in is then rejected.
+
+### Notes For A Fix
+
+Refuse the fallback key and validate the email shape in `Config`, beside the
+KI-22 check, with subprocess tests in `tests/test_cloud_run_config.py`.
+
+---
+
+<a id="ki-33"></a>
+
+## KI-33 — The local server trusts any `Host` header
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `def get_redirect_uri(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+Locally the app runs ungated on loopback and Flask accepts any `Host` header.
+A web page that rebinds its own DNS name to 127.0.0.1 (DNS rebinding) can then
+make same-origin requests to the mailbox routes from the owner's browser.
+Without `APP_BASE_URL`, `/authorize` also builds the OAuth callback from the
+request host, though Google's redirect allowlist limits that part.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. With the Flask test client and `FakeGmailManager`, request `/` with
+   `Host: unrecognized.example.test`.
+2. The page handler runs. It should be rejected before Gmail is touched.
+
+### Example Scenario
+
+The owner has the dev server running and opens a hostile page in another tab.
+The page rebinds to 127.0.0.1 and reads message lists through the ungated app.
+
+### Notes For A Fix
+
+Set Flask's `TRUSTED_HOSTS` to the loopback names locally and the
+`APP_BASE_URL` host when deployed, and test a foreign `Host` is refused.
+
+---
+
+<a id="ki-34"></a>
+
+## KI-34 — Free-form error text can trigger the login alert
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `logger.error(f"OAuth callback failed: {e}")`, [scripts/login-alert.json](../scripts/login-alert.json) — `textPayload:`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+The login alert matches the substring `login-event authenticated_user=`
+anywhere in the app's stdout. `oauth2callback()` logs the text of any
+exception, and OAuthLib errors can carry text from the callback's query. A
+crafted callback can therefore fire a false sign-in alert, and the alert's
+five-minute rate limit then suppresses the email for a real sign-in that
+follows.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Feed the alert's filter two stdout lines: the real `login-event` line and
+   `OAuth callback failed: … login-event authenticated_user=x …`.
+2. Both match. Only the first should.
+
+### Example Scenario
+
+An attacker sends one crafted callback, then signs in with a stolen session
+inside the five-minute window. The owner gets one alert email, which looks
+like the attacker's own probe, and no second one.
+
+### Notes For A Fix
+
+Log the success event as a structured field and match it exactly, and log
+only allow-listed OAuth error codes, never free-form exception text.
+
+---
+
+<a id="ki-35"></a>
+
+## KI-35 — Saved credentials lose their expiry, so every cold start refreshes
+
+**Severity:** Medium
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _save_credentials(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+`_save_credentials()` writes the token, refresh token, client and scopes, but
+not the access token's expiry. google-auth treats a token without an expiry
+as expired, so each cold start refreshes, even right after a fresh sign-in.
+`init_gmail()` also loads and refreshes through two separate paths
+(`needs_authorization()` then `authenticate()`), which can refresh twice. Each
+needless refresh is another chance to hit KI-30.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Save credentials with a future expiry through an in-memory store, then
+   reload them with `_load_credentials()`.
+2. The reloaded credentials report expired. They should keep their expiry.
+
+### Example Scenario
+
+Cloud Run scales to zero overnight. The first request each morning refreshes
+the token before it can show anything, and if Google is briefly unreachable
+the owner is sent to sign in again.
+
+### Notes For A Fix
+
+Serialise with the credentials' own `to_json()`, and load and refresh once
+per service initialisation.
 
 ---
 
@@ -1158,6 +1336,45 @@ hex string in `validate_message_ids` before anything downstream can choke on
 it. `api_handler` should let `HTTPException` through rather than swallowing it.
 `describe_gmail_failure()` in `app.py` is the place to add the 404 case.
 Credential failure is a separate case: see [KI-25](#ki-25).
+
+---
+
+<a id="ki-36"></a>
+
+## KI-36 — A token record of the wrong shape blocks recovery
+
+**Severity:** Medium
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _has_stored_refresh_token(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+A grouped entry: token-record parsing that assumes a JSON object.
+`_has_stored_refresh_token()` and `_save_credentials()` call `.get()` on the
+parsed value, and `_load_credentials()` hands it to a parser that needs a
+mapping. A stored array, scalar or `null` raises `AttributeError` instead of
+taking the recovery path that invalid JSON already takes.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Use an in-memory token store that returns `[]`.
+2. Call `_has_stored_refresh_token()`. It raises; it should return False so a
+   fresh consent can proceed.
+
+### Example Scenario
+
+A partial write leaves `null` in the GCS object. Every request fails with 500
+and signing in again cannot repair it.
+
+### Notes For A Fix
+
+Decode the record in one helper that requires a mapping and treats anything
+else as no credential.
 
 ---
 

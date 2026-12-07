@@ -140,8 +140,9 @@ Platform Personal mode, so only the project's creator can authorize the app.
   poison the stored token. `/authorize`, `/oauth2callback`, `/logout` and
   static assets are the only ungated paths; `/logout` is a POST and still
   carries CSRF protection. The gate fails closed: `Config` raises at start-up
-  when a public-deployment setting is present without `ALLOWED_USER_EMAIL`,
-  unless `AUTH_GATE_DISABLED=true`.
+  when a public-deployment setting (including Cloud Run's `K_SERVICE`, and the
+  `HOST=0.0.0.0` the Dockerfile sets) is present without
+  `ALLOWED_USER_EMAIL`. There is no opt-out.
 - **Identities**: the service runs as its own service account,
   `gmail-read-later-run`, with no project-wide role. It can read the three
   secrets and use the token bucket (`objectAdmin`, plus `legacyBucketReader`
@@ -165,8 +166,9 @@ minutes. It detects rather than
   session cookie `Secure`, and `ProxyFix` honors `X-Forwarded-Proto`, not the
   spoofable `-Host`. `APP_BASE_URL` fixes the OAuth redirect URI to the
   custom domain.
-- **Scale and cost**: `--min=0 --max=1` at the service level, so at most one
-  instance runs, even during a rollout. One small instance at single-user
+- **Scale and cost**: `--min=0 --max=1` at the service level, so normally one
+  instance runs. Cloud Run can briefly exceed the cap during a rollout (see
+  KI-12). One small instance at single-user
   traffic costs about $0 a month.
 - **APIs**: only the APIs in `scripts/required-apis.txt` stay enabled.
 

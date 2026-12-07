@@ -67,10 +67,10 @@ owner's own browser. See [KI-06](KNOWN_ISSUES.md#ki-06).
 
 ### Notes For The Work
 
-The `state` value already ties the callback to the flow. Storing the flow
-against the session, or storing the state in the session and rejecting a
-callback whose state is not the session's, removes the shared dict as the
-contended resource. The session is already rotated on login
+The `state` value already ties the callback to the flow, and the callback
+already checks it against the session, so that part exists. What remains is
+the shared, capped dict: store the pending flow against the session, so one
+visitor's requests cannot evict another's. The session is already rotated on login
 (`session.clear()`), so check the ordering: the pending state must survive the
 redirect to Google but must not survive the rotation. The callback already
 validates `state` against the session for login-CSRF, so most of the plumbing
@@ -206,15 +206,19 @@ Repository settings the owner applies by hand in GitHub:
 - Keep branch protection as it is, and add the CI check from
   [ENH-08](#enh-08) once it exists. No required reviews or signed commits for
   a single maintainer, and no auto-merge, Dependabot included.
-- **Once the repository is public:** turn on CodeQL default setup (Python, JavaScript, Actions), secret scanning
-  with push protection, and private vulnerability reporting. In a private
-  repository they are paid add-ons.
+- **Once the repository is public:** turn on CodeQL default setup (Python,
+  JavaScript, Actions), secret scanning with push protection, and private
+  vulnerability reporting. The first two are paid add-ons for a private
+  repository; the third exists only for public ones. CodeQL reports findings
+  and does not block a merge unless a code-scanning rule on `main` requires
+  it.
 
 ### Why It Matters
 
 The merge-method setting and branch deletion remove two manual steps from
-every release. The scanning settings catch a vulnerable pattern or a leaked
-secret before it lands. High only by the security floor.
+every release. Code and secret scanning report a vulnerable pattern or a
+leaked secret, and push protection stops a secret before it is pushed. High
+only by the security floor.
 
 ### Notes For The Work
 

@@ -13,6 +13,9 @@ RUN useradd --create-home --uid 1000 appuser && chown -R appuser /app
 USER appuser
 
 ENV PYTHONUNBUFFERED=1
+# Tells Config what gunicorn binds below, so any container run counts as
+# internet-facing and refuses to start without ALLOWED_USER_EMAIL.
+ENV HOST=0.0.0.0
 
 # Cloud Run injects PORT (defaults to 8080). Single worker keeps the
 # in-memory caches coherent (max-instances=1 does the same across

@@ -106,6 +106,9 @@ For the JavaScript test harness:
 npm install
 ```
 
+It needs Node 22.22.2 or later in the 22 line, 24.15.0 or later in the 24
+line, or Node 26 and above.
+
 ### 3. Create the OAuth client
 
 The app uses the **web** OAuth flow with a redirect URI, so the client must be
@@ -147,12 +150,12 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
-`HOST`, `PORT`, `APP_BASE_URL`, `SECURE_COOKIES`, `ALLOWED_USER_EMAIL`,
+`HOST`, `APP_BASE_URL`, `SECURE_COOKIES`, `ALLOWED_USER_EMAIL`,
 `CREDENTIALS_FILE`, and `TOKEN_GCS_BUCKET` are deployment settings. Leave them
-unset locally; see [Deploy to Cloud Run](#deploy-to-cloud-run). If you set
-`HOST` to a non-loopback address to reach the dev server from another device,
-the app refuses to start without `ALLOWED_USER_EMAIL`; set
-`AUTH_GATE_DISABLED=true` to run it ungated on a network you trust.
+unset locally; see [Deploy to Cloud Run](#deploy-to-cloud-run). `PORT` is the
+one you may change locally (see [Troubleshooting](#troubleshooting)). The app
+refuses to start without `ALLOWED_USER_EMAIL` when any setting says it is
+internet-facing, and refuses `FLASK_DEBUG` on a `HOST` other than loopback.
 
 ## Usage
 
