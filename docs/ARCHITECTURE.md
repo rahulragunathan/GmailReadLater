@@ -6,9 +6,8 @@ talks to the Gmail API directly with aggressive batching and caching so
 browsing is fast, runs locally for development, and deploys to **Cloud
 Run** (gunicorn container, scale-to-zero, app-level auth gate, OAuth token
 in GCS) — see [Deploy to Cloud Run](../README.md#deploy-to-cloud-run).
-A Firestore-backed sync layer was considered and deferred (batching already
-made browsing fast enough) — see "Decisions taken and not taken" in
-[AGENTS.md](../AGENTS.md).
+The app keeps no copy of any message: every page reads the Gmail API, and
+the caches live in process memory.
 
 ![Architecture diagram](architecture.png)
 

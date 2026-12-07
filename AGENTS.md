@@ -353,15 +353,14 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
 Ideas considered and set aside. Recorded so they are not re-litigated. None of
 these is planned work; open work lives in [docs/ROADMAP.md](docs/ROADMAP.md).
 
-### Firestore sync worker and a FastAPI port — deferred (2026-07-07)
+### A FastAPI port — deferred (2026-07-07)
 
-Was going to be "Phase 3": a Firestore metadata store with an incremental sync
-worker (Gmail `history.list` + Cloud Scheduler), sanitized bodies prefetched
-into Firestore, write-through on mutations, and a FastAPI rewrite of the web
-layer. The sole driver was making browsing instant, and batching plus
-pagination already made the app fast enough for daily use.
+Was going to be part of "Phase 3", with a Firestore sync worker, to make
+browsing instant. Batching and pagination already made the app fast enough
+for daily use. The sync worker came back on 2026-12-07 with a new driver,
+search, and is now part of [ENH-12](docs/ENHANCEMENTS.md#enh-12).
 
-The FastAPI port does not stand on its own either. Async I/O helps little
+The FastAPI port does not stand on its own. Async I/O helps little
 because gunicorn threads already handle the concurrency and the Gmail client
 is synchronous, so an async port would wrap blocking calls in threadpools
 anyway. Pydantic validation is nicer than the hand-rolled validators, but they
@@ -370,14 +369,16 @@ gain. Auto-generated `/docs` is worth nothing with no external API consumers.
 Against that sits a full rewrite of every route, the auth gate, CSRF, sessions
 and Jinja rendering — real regression risk in tested, working code.
 
-Reconsider only if the sync worker is built (the routes get rewritten anyway)
-or the app grows a real API surface.
+Reconsider only if the routes get rewritten anyway or the app's own web layer
+grows a real API surface. ENH-12's MCP endpoint is planned as a separate
+service, so it does not call for the port.
 
 ### Gmail push notifications — not applicable
 
 Gmail `watch` + Pub/Sub would cut the staleness of out-of-band changes from
-minutes to seconds, but only if the Firestore sync worker exists. With direct
-API reads there is nothing to push to.
+minutes to seconds, but only if a sync worker exists. With direct API reads
+there is nothing to push to. ENH-12 would build one; weigh push against
+polling when choosing its trigger.
 
 ### Offline reading via a service worker — rejected
 

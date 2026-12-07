@@ -144,6 +144,84 @@ images also removes the trigger for [KI-20](KNOWN_ISSUES.md#ki-20).
 
 ---
 
+<a id="enh-12"></a>
+
+## ENH-12 — A searchable newsletter knowledge base, with an MCP endpoint
+
+**Priority:** High · **Effort:** several weeks
+**Where:** [gmail_manager.py](../gmail_manager.py) — `def get_message_summaries(`, [gmail_manager.py](../gmail_manager.py) — `def _extract_body_parts(`, [AGENTS.md](../AGENTS.md) — `### A FastAPI port`
+**Source:** owner request, 2026-12-07
+
+### What It Is
+
+Turn the newsletters the owner subscribes to into a curated knowledge base
+that they can query and explore. Three parts, each built on the one before:
+
+1. **A persistent store of the mail.** Today the app keeps no copy of any
+   message. A sync worker copies the messages under chosen labels into a
+   store and keeps it current with Gmail's `history.list` from a saved
+   `historyId`, run by Cloud Scheduler or by Gmail push (`watch` + Pub/Sub).
+   Each record holds the metadata, the labels and the plain text of the body.
+2. **Hybrid search.** Full-text keyword ranking (BM25 or similar) and
+   semantic search over embedded chunks, merged into one ranking, for example
+   by reciprocal rank fusion. Keyword search finds names and exact terms;
+   semantic search finds the same idea in other words. Filters by label,
+   sender and date. A search box in the app is its first user.
+3. **An MCP server endpoint.** A remote MCP server (Streamable HTTP) with
+   tools such as `search`, `get_message` and `list_labels`, so an MCP client
+   such as Claude can answer questions across the newsletters and link back to
+   the messages.
+
+Each part can ship as its own phase.
+
+### Why It Matters
+
+The app is a good place to read one newsletter. It cannot answer "what have
+my newsletters said about X this year?" Gmail's own search matches keywords
+and returns whole messages, not passages. The newsletters are chosen sources,
+so their archive is worth querying.
+
+The High rating comes from the security floor, not from urgency: the MCP
+endpoint is a new way to read the mailbox, with its own authentication. As a
+feature it is long-term work.
+
+### Notes For The Work
+
+- **This revives the deferred sync layer.** It was set aside in 2026-07
+  because speed was its only driver. Search is a new driver: a corpus is a
+  prerequisite, not an optimisation. The FastAPI port stays deferred; see
+  "Decisions taken and not taken" in AGENTS.md.
+- **The store is the first decision.** Firestore has vector search but no
+  full-text ranking, so hybrid search would need a second index beside it.
+  Engines that do both in one place: Postgres with `pgvector` and `tsvector`
+  (Cloud SQL bills while idle), SQLite with FTS5 and `sqlite-vec`, or LanceDB,
+  whose data can live in GCS. Cloud Run scales to zero and has no persistent
+  disk, so an embedded engine needs a single writer (the sync worker) and
+  readers that load a snapshot. Compare cost at one user's scale first. File
+  it as an open question when the work starts.
+- **Embeddings** come from a hosted model (a call per chunk at sync time and
+  one per query) or a small local model in the worker. Store the model name
+  with each vector, so a model change can trigger a re-embed.
+- **Text extraction** reuses the body parsing in `gmail_manager.py`. Fix
+  [KI-05](KNOWN_ISSUES.md#ki-05) and [KI-07](KNOWN_ISSUES.md#ki-07) first, or
+  the corpus inherits their garbled and blank bodies.
+- **Scope the corpus by label**, not the whole mailbox. It is smaller and
+  cheaper, and it keeps personal mail away from a model.
+- **Run the MCP server as its own Cloud Run service** that reads the same
+  store. The MCP Python SDK serves over ASGI and the app is WSGI Flask; a
+  separate service needs no bridge and leaves the app's auth gate unchanged.
+- **Authentication for the MCP endpoint.** The auth gate's cookie session does
+  not suit an MCP client; the MCP authorization spec uses OAuth 2.1. The
+  server must admit only the owner, fail closed the way `Config` does, and
+  raise an alert on each new client grant, like the `login-event` alert.
+  Review it as security-sensitive code.
+- **Prompt injection.** Newsletter text is written by third parties and
+  reaches the model as is. Start read-only: no tool that trashes, labels or
+  marks mail, because a write tool lets an email instruct the agent to act on
+  the mailbox.
+
+---
+
 <a id="enh-06"></a>
 
 ## ENH-06 — Dark mode, with a sun/moon toggle
