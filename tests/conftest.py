@@ -10,6 +10,12 @@ built from the discovery document bundled with google-api-python-client
 """
 
 import json
+import os
+
+# config raises at import without a secret key or debug mode. Set a test key
+# before any test module imports it, so a clean checkout (CI, a fresh clone
+# with no .env) can collect. setdefault leaves a developer's own value alone.
+os.environ.setdefault("FLASK_SECRET_KEY", "test-only-secret-key")
 
 import pytest
 from googleapiclient.discovery import build

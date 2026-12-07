@@ -56,3 +56,19 @@ updates:
         applies-to: security-updates
         patterns:
           - "*"
+
+  # Actions used by .github/workflows/ci.yml, pinned by SHA.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

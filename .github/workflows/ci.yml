@@ -1,0 +1,58 @@
+# Runs both test suites and the Black check on every pull request and every
+# push to main. Branch protection on main requires the `python` and `js` jobs,
+# so a red run blocks the merge, Dependabot's included.
+#
+# Actions are pinned by commit SHA, not tag, because a tag can be moved;
+# Dependabot's github-actions entry keeps the SHAs current.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Dockerfile's FROM line is the Python Cloud Run runs, so CI reads
+      # its version from there instead of repeating the number.
+      - name: Read the container's Python version
+        id: python-version
+        run: |
+          version=$(sed -n 's/^FROM python:\([0-9]*\.[0-9]*\)-slim[[:space:]]*$/\1/p' Dockerfile)
+          test -n "$version" || { echo "no FROM python:X.Y-slim line"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.python-version.outputs.version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: black --check *.py tests/*.py
+      - run: pytest
+
+  js:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      # npm ci installs exactly what package-lock.json records.
+      - run: npm ci
+      - run: npm test
