@@ -7,6 +7,42 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-06
+
+### Security
+
+- The auth gate fails closed. The app refuses to start when its settings say
+  it is internet-facing but `ALLOWED_USER_EMAIL` is missing or blank. Before,
+  it served the mailbox to anyone with the URL. The signals are
+  `TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL` (any case, surrounding space
+  ignored), `SECURE_COOKIES`, a `HOST` that is not loopback, and Cloud Run's
+  own `K_SERVICE`. The Dockerfile now sets `HOST=0.0.0.0`, which is what
+  gunicorn binds, so any container run counts. There is no opt-out. An empty
+  `HOST` now means loopback. Closes KI-22.
+- `FLASK_DEBUG` is refused on a `HOST` that is not loopback, because Flask's
+  debugger runs arbitrary Python for whoever reaches it.
+- The JavaScript test tools move to vitest 5.1.2 and jsdom 30.1.3, which
+  clears all 17 Dependabot alerts in their dependencies (`vite`, `undici`,
+  `@vitest/mocker`, `source-map-js`). None of them shipped in the container.
+  `package.json` now declares the Node range the new tree needs:
+  22.22.2+, 24.15.0+ or 26+. Closes KI-28.
+
+### Changed
+
+- The repository is ready to go public. A code comment's example Tailscale
+  address is now a documentation address, and the 1.0.0 note no longer names
+  the live domain. History stays as it is: it holds no secret, and the
+  reasons are under "Decisions taken and not taken" in `AGENTS.md`. Closes
+  UNK-09.
+- Roadmap entries from the release's external review: KI-32 (settings
+  `Config` accepts that weaken the gate), KI-33 (the local server trusts any
+  `Host`), KI-34 (error text can trigger the login alert), KI-35 (saved
+  credentials lose their expiry), KI-36 (a malformed token record blocks
+  recovery) and KI-37 (edge cases in the fail-closed start-up check). KI-12
+  and KI-18 each gain a cause.
+- `PORT` is documented as a setting you may change locally, in `AGENTS.md`
+  and the `config.py` docstring as well as the README. Closes KI-38.
+
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 
 ### Added
@@ -524,8 +560,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 - Inline CSS sanitization through `bleach[css]`, so safe newsletter styling
   survives.
 - PWA support: manifest, maskable icons, install as a standalone app.
-- Custom domain `readlater.rahulragunathan.com` through a Cloud Run direct
-  domain mapping with auto-managed TLS.
+- A custom domain through a Cloud Run direct domain mapping with
+  auto-managed TLS.
 - Test suites: pytest with the Gmail API faked at the HTTP boundary
   (`HttpMockSequence` + static discovery), and vitest + jsdom for the
   client-side JavaScript.
@@ -555,7 +591,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...v1.2.0
 [1.1.9]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.8...v1.1.9
 [1.1.8]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.7...v1.1.8

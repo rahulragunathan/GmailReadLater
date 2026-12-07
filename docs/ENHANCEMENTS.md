@@ -67,10 +67,12 @@ owner's own browser. See [KI-06](KNOWN_ISSUES.md#ki-06).
 
 ### Notes For The Work
 
-The `state` value already ties the callback to the flow. Storing the flow
-against the session, or storing the state in the session and rejecting a
-callback whose state is not the session's, removes the shared dict as the
-contended resource. The session is already rotated on login
+The `state` value already ties the callback to the flow, and the callback
+checks it against the session. What remains is the eviction policy. Keying
+the same capped map by session would still let new sessions push out the
+owner's flow, so the fix needs an admission policy that keeps an admitted flow
+until it is used or expires, for example refusing new flows at capacity or
+expiring entries by age. The session is already rotated on login
 (`session.clear()`), so check the ordering: the pending state must survive the
 redirect to Google but must not survive the rotation. The callback already
 validates `state` against the session for login-CSRF, so most of the plumbing
@@ -192,16 +194,13 @@ works, but CI starts from a clean checkout.
 ## ENH-10 — Tighten the GitHub repository settings
 
 **Priority:** High · **Effort:** ~1 hour
-**Where:** [.github/dependabot.yml](../.github/dependabot.yml) — `package-ecosystem: npm`, [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
+**Where:** [AGENTS.md](../AGENTS.md) — `does not auto-delete branches` · **Regression Net:** none; settings only
 **Source:** handoff from a cloud session, 2026-12-04
 
 ### What It Is
 
 Repository settings the owner applies by hand in GitHub:
 
-- Turn on **Dependabot security updates**. The security groups in
-  `.github/dependabot.yml` take effect only with it on, and no security pull
-  request has ever appeared ([KI-28](KNOWN_ISSUES.md#ki-28)).
 - Allow **squash merges only**. Linear history already rejects merge commits.
   Optionally turn on automatic head-branch deletion, and then update the
   sentence in `AGENTS.md` that says the repository does not auto-delete
@@ -209,25 +208,28 @@ Repository settings the owner applies by hand in GitHub:
 - Keep branch protection as it is, and add the CI check from
   [ENH-08](#enh-08) once it exists. No required reviews or signed commits for
   a single maintainer, and no auto-merge, Dependabot included.
-- **If the repository goes public** ([UNK-09](OPEN_QUESTIONS.md#unk-09)):
-  turn on CodeQL default setup (Python, JavaScript, Actions), secret scanning
-  with push protection, and private vulnerability reporting. In a private
-  repository they are paid add-ons, so skip them there.
+- **Once the repository is public:** turn on CodeQL default setup (Python,
+  JavaScript, Actions), secret scanning with push protection, and private
+  vulnerability reporting. The first two are paid add-ons for a private
+  repository; the third exists only for public ones. CodeQL reports findings
+  and does not block a merge unless a code-scanning rule on `main` requires
+  it.
 
 ### Why It Matters
 
-Dependabot already opens weekly version updates, but security fixes wait for
-the next weekly group or for someone to notice an alert. The merge-method
-setting and branch deletion remove two manual steps from every release.
-High only by the security floor, since two of the items are security
-settings.
+The merge-method setting and branch deletion remove two manual steps from
+every release. Code and secret scanning report a vulnerable pattern or a
+leaked secret. Push protection blocks a push that contains a detected,
+supported secret type, subject to the bypass policy; it does not cover every
+credential this app uses. High
+only by the security floor.
 
 ### Notes For The Work
 
 - No code changes, except the `AGENTS.md` sentence if branch deletion is
   turned on.
-- Read each setting back after changing it; a cloud session could not read
-  the Dependabot security-updates setting.
+- Read each setting back after changing it. Dependabot security updates
+  were already on when read back on 2026-12-06.
 
 ---
 

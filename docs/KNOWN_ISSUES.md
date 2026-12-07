@@ -68,65 +68,46 @@ when none is left.
 
 ---
 
-<a id="ki-22"></a>
+<a id="ki-35"></a>
 
-## KI-22 — The auth gate fails open when `ALLOWED_USER_EMAIL` is missing or blank
+## KI-35 — Saved credentials lose their expiry, so every cold start refreshes
 
-**Severity:** Critical
-**Likelihood:** Rare
-**Path:** Unusual Input
+**Severity:** High
+**Likelihood:** Almost Always
+**Path:** Happy Path
 **Area:** Code
-**Where:** [config.py](../config.py) — `ALLOWED_USER_EMAIL = (os.getenv(`, [app.py](../app.py) — `if not Config.ALLOWED_USER_EMAIL:`
-**Source:** in-session code review, 2026-12-02
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _save_credentials(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
 
 ### What Happens
 
-The gate is opt-in. With no allowed email, every route is public:
-
-```python
-    if not Config.ALLOWED_USER_EMAIL:
-        return None
-```
-
-`Config` turns a missing **or blank** value into `None`:
-
-```python
-    ALLOWED_USER_EMAIL = (os.getenv("ALLOWED_USER_EMAIL") or "").strip() or None
-```
-
-Nothing ties the gate to the other signs of a public deployment. `Config`
-already refuses to start the gate on the debug signing key, but it accepts
-`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES=true` or
-`HOST=0.0.0.0` with no gate at all. The app then serves the owner's mailbox,
-with `gmail.modify` rights, to anyone who has the URL.
+`_save_credentials()` writes the token, refresh token, client and scopes, but
+not the access token's expiry. google-auth treats a token without an expiry
+as expired, so each cold start refreshes, even right after a fresh sign-in.
+`init_gmail()` also loads and refreshes through two separate paths
+(`needs_authorization()` then `authenticate()`), which can refresh twice. Each
+needless refresh is another chance to hit KI-30.
 
 ### Steps To Reproduce
 
 `predicted, not run`
 
-1. Start the app with `TOKEN_GCS_BUCKET` and `APP_BASE_URL=https://…` set and
-   `ALLOWED_USER_EMAIL` unset, or set to an empty string or a newline.
-2. From a browser with no session, open `/browse/read-later`.
-3. The folder renders. It should redirect to `/authorize`, or the app should
-   refuse to start.
+1. Save credentials with a future expiry through an in-memory store, then
+   reload them with `_load_credentials()`.
+2. The reloaded credentials report expired. They should keep their expiry.
 
 ### Example Scenario
 
-A new secret version of `gmail-allowed-email` is created empty by mistake, or
-a redeploy rebuilds `--set-secrets` and drops the `ALLOWED_USER_EMAIL` mapping.
-The service keeps working, so nothing looks wrong. Every request is served
-without sign-in, there is no `login-event` line because nobody signs in, and so
-the login alert never fires.
+Cloud Run scales to zero overnight. The first request each morning refreshes
+the token before it can show anything, and if Google is briefly unreachable
+the owner is sent to sign in again.
 
 ### Notes For A Fix
 
-Make the gate fail closed. In `Config`, raise when any public-deployment
-signal (`TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES`, or a
-`HOST` that is not loopback) is present without `ALLOWED_USER_EMAIL`, the same
-way the secret-key check raises. Keep an explicit opt-out for local testing.
-Do this in the same pass as [KI-15](#ki-15): both are deployment invariants
-that `Config` should enforce, and one test module can cover both.
-`tests/test_cloud_run_config.py` is the natural home.
+Save the expiry too (the credentials' own `to_json()` carries it), but keep
+the existing fallback that preserves a stored refresh token when a repeat
+sign-in returns none: `to_json()` alone would drop it. Load and refresh once
+per service initialisation. Test a repeat sign-in with no new refresh token.
 
 ---
 
@@ -417,8 +398,13 @@ trades a working feature for a partial fix.
 
 ### What Happens
 
-Two ways the persisted session epoch loses its value, both ending with revoked
-sessions becoming valid again.
+Three ways revoked sessions become valid again. The third came from the 1.2.1
+review (gpt-6.2-sol:high): `get_session_epoch()` caches the epoch for the
+life of the process, so a second instance that loaded the old epoch keeps
+accepting pre-revocation sessions after another instance saves the new one.
+Cloud Run can briefly run two instances during a rollout despite `--max=1`,
+and a tagged revision outside the traffic split does not count toward the
+cap.
 
 **The cache is raised before the write.**
 
@@ -488,7 +474,12 @@ the epoch is not attacker-supplied, so that is defence in depth rather than a
 fix.
 
 `tests/` covers the epoch gate; extend it with a store whose `save` raises and
-one whose `load` returns junk.
+one whose `load` returns junk. The third cause needs a two-process case: two
+app instances share one healthy store, both load the epoch, one signs out all
+devices, and the other must then reject the old session. Re-read the stored
+epoch on each check (or on a short interval) rather than caching it for the
+life of the process. The comments in `Dockerfile` and `app.py` that rely on
+the instance cap for coherence go with that fix.
 
 ---
 
@@ -651,8 +642,9 @@ Make the invariant explicit where the others already live, in `Config`: require
 `SECURE_COOKIES` whenever `ALLOWED_USER_EMAIL` is set or `APP_BASE_URL` is
 `https://`, and raise the same way the secret-key check does. Keep an explicit
 opt-out for testing the gate locally over HTTP, so the check is enforceable
-rather than something to work around by unsetting the gate. Fix together with
-[KI-22](#ki-22).
+rather than something to work around by unsetting the gate. The KI-22 fix
+(1.2.1) added that kind of check for `ALLOWED_USER_EMAIL`; this one belongs
+beside it in `Config`.
 
 ---
 
@@ -681,6 +673,14 @@ before writing, so a crash or a full disk between truncate and write leaves an
 empty or half-written `token.json` and no way back except a full re-auth. And
 the file is created at `0666 & ~umask`, which is `0644` under the usual `022`.
 `token.json` holds a refresh token granting full `gmail.modify` access.
+
+The 1.2.1 review (gpt-6.2-sol:high) added a third: `open(..., "w")` follows a
+symlink, so a link planted at the token path (or the local session-epoch path,
+which uses the same class) truncates and overwrites its target. Atomic
+replacement fixes this too, provided the temporary file is created with a
+random name and `O_EXCL` (`tempfile.mkstemp`, mode `0600`) and then moved with
+`os.replace()`: a fixed name such as `token.json.tmp` would follow a planted
+link in the same way.
 
 This is the local development path. Deployed, `GcsTokenStore` is used instead
 and bucket IAM governs access.
@@ -777,61 +777,6 @@ really is unavailable, rather than the request being wrong. `@page_handler`'s
 generic message is the model. The route is deliberately outside the decorator
 because it must work before Gmail is initialized, so the fix is local to the
 `except` block.
-
----
-
-<a id="ki-28"></a>
-
-## KI-28 — Dependabot reports 15 open alerts in the JavaScript test tools
-
-**Severity:** High
-**Likelihood:** Rare
-**Path:** External Interference
-**Area:** Code
-**Where:** [package.json](../package.json) — `"vitest": "^5.0.0"`, [.dockerignore](../.dockerignore) — `node_modules`
-**Source:** handoff from a cloud session, 2026-12-04; alerts re-read with `gh api`, 2026-12-06
-
-### What Happens
-
-GitHub's Dependabot lists 15 open alerts on `main`: 5 High, 9 Medium and 1
-Low. Every one is in a development dependency of the vitest and jsdom test
-harness, pulled in by `vitest` and `jsdom` in `package.json`:
-
-| Package | Alerts | First patched |
-| --- | --- | --- |
-| `vite` | 1 High, 4 Medium, 1 Low | 8.2.4 |
-| `undici` | 3 High, 3 Medium | 8.12.2 |
-| `@vitest/mocker` | 2 Medium | 5.0.3 |
-| `source-map-js` | 1 High | 1.2.2 |
-
-None of them ships. `.dockerignore` keeps `node_modules`, `package.json` and
-the lockfile out of the image, so the deployed app contains no JavaScript
-tooling. The exposure is a developer machine running `npm test`, and the
-advisories mostly need a running Vite dev server, a Windows path, or a
-malicious server answering `undici`, none of which the test run provides. The
-rating is High only because of the security floor.
-
-### Steps To Reproduce
-
-1. `gh api "repos/<owner>/<repo>/dependabot/alerts?state=open&per_page=100"`
-   lists the 15 alerts, each with `"scope": "development"`. Observed
-   2026-12-06.
-
-### Example Scenario
-
-A real vulnerability in a runtime dependency arrives in the same Dependabot
-list and is lost among 15 alerts that never mattered, because the list has
-been red for weeks.
-
-### Notes For A Fix
-
-- Raise `vitest` and `jsdom` in `package.json` as far as needed to pull the
-  patched versions, run `npm install` so both `package-lock.json` and the
-  installed packages move to them, then run `npm test` and `pytest`.
-- It lands as its own patch release, with `__version__` bumped in
-  `config.py` and a CHANGELOG section in the same commit.
-- Turning on Dependabot security updates ([ENH-10](ENHANCEMENTS.md#enh-10))
-  would have opened this fix as a pull request.
 
 ---
 
@@ -991,6 +936,233 @@ Force a new revision explicitly (an env-var change such as a rotation date),
 wait until it serves all traffic, then delete the token from the configured
 bucket and sign in. Revoking the old client's grant at Google makes the order
 not matter.
+
+---
+
+<a id="ki-36"></a>
+
+## KI-36 — A token record of the wrong shape blocks recovery
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _has_stored_refresh_token(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+A grouped entry: token-record parsing that assumes a JSON object.
+`_has_stored_refresh_token()` and `_save_credentials()` call `.get()` on the
+parsed value, and `_load_credentials()` hands it to a parser that needs a
+mapping. A stored array, scalar or `null` raises `AttributeError` instead of
+taking the recovery path that invalid JSON already takes.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Use an in-memory token store that returns `[]`.
+2. Call `_has_stored_refresh_token()`. It raises; it should return False so a
+   fresh consent can proceed.
+
+### Example Scenario
+
+A migration script or a hand edit stores a complete but wrong-shaped value,
+such as `null`, in the GCS object. Every request fails with 500 and signing in
+again cannot repair it.
+
+### Notes For A Fix
+
+Decode the record in one helper that requires a mapping and treats anything
+else as no credential.
+
+---
+
+<a id="ki-32"></a>
+
+## KI-32 — Settings `Config` accepts that weaken or break the auth gate
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [config.py](../config.py) — `SECRET_KEY = _secret_key`, [config.py](../config.py) — `ALLOWED_USER_EMAIL = (os.getenv(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+A grouped entry: values `Config` accepts at start-up that leave the gate
+weaker than it looks, or lock the owner out.
+
+- **The built-in debug key is accepted when supplied explicitly.** Setting
+  `FLASK_SECRET_KEY` to the published debug fallback passes, even with
+  `ALLOWED_USER_EMAIL` set. Anyone can then forge an owner session cookie.
+- **Any non-empty owner value is accepted.** `deploy.sh` validates a new
+  email, but start-up does not check the value delivered from an existing
+  secret. A value such as `owner` boots a service that rejects the real
+  account.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Import `config` with `ALLOWED_USER_EMAIL=owner@example.com` and
+   `FLASK_SECRET_KEY` set to the debug fallback string. It imports cleanly; it
+   should refuse.
+2. Import it with `ALLOWED_USER_EMAIL=owner` and a random key. It imports
+   cleanly; it should name the invalid setting.
+
+### Example Scenario
+
+A secret version is recreated by hand with a typo in the address. The service
+deploys and passes its health check, and every sign-in is then rejected.
+
+### Notes For A Fix
+
+Refuse the fallback key and validate the email shape in `Config`, beside the
+KI-22 check, with subprocess tests in `tests/test_cloud_run_config.py`.
+
+---
+
+<a id="ki-33"></a>
+
+## KI-33 — The local server trusts any `Host` header
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `def get_redirect_uri(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+Locally the app runs ungated on loopback and Flask accepts any `Host` header.
+A web page that rebinds its own DNS name to 127.0.0.1 (DNS rebinding) can then
+make same-origin requests to the mailbox routes from the owner's browser.
+Without `APP_BASE_URL`, `/authorize` also builds the OAuth callback from the
+request host, though Google's redirect allowlist limits that part.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. With the Flask test client and `FakeGmailManager`, request `/` with
+   `Host: unrecognized.example.test`.
+2. The page handler runs. It should be rejected before Gmail is touched.
+
+### Example Scenario
+
+The owner has the dev server running and opens a hostile page in another tab.
+The page rebinds to 127.0.0.1 and reads message lists through the ungated app.
+
+### Notes For A Fix
+
+Set Flask's `TRUSTED_HOSTS` to the loopback names locally and the
+`APP_BASE_URL` host when deployed, and test a foreign `Host` is refused.
+
+---
+
+<a id="ki-34"></a>
+
+## KI-34 — Free-form error text can trigger the login alert
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `logger.error(f"OAuth callback failed: {e}")`, [scripts/login-alert.json](../scripts/login-alert.json) — `textPayload:`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+The login alert matches the substring `login-event authenticated_user=`
+anywhere in the app's stdout. `oauth2callback()` logs the text of any
+exception, and OAuthLib errors can carry text from the callback's query. A
+crafted callback can therefore fire a false sign-in alert, and the alert's
+five-minute rate limit then suppresses the email for a real sign-in that
+follows.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Feed the alert's filter two stdout lines: the real `login-event` line and
+   `OAuth callback failed: … login-event authenticated_user=x …`.
+2. Both match. Only the first should.
+
+### Example Scenario
+
+An attacker sends one crafted callback, then signs in with a stolen session
+inside the five-minute window. The owner gets one alert email, which looks
+like the attacker's own probe, and no second one.
+
+### Notes For A Fix
+
+Log the success event as a structured field and match it exactly, and log
+only allow-listed OAuth error codes, never free-form exception text.
+
+---
+
+<a id="ki-37"></a>
+
+## KI-37 — Edge cases in the fail-closed start-up check
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [config.py](../config.py) — `_public_signals = [`, [Dockerfile](../Dockerfile) — `CMD exec gunicorn`
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, release 1.2.1
+
+### What Happens
+
+A grouped entry: configurations that are reachable from the network yet pass
+the KI-22 check in `Config`, and test gaps around it. Each needs a setting the
+documented deploy never makes.
+
+- **The container's `HOST` and gunicorn's bind are two sources of truth.**
+  The Dockerfile sets `HOST=0.0.0.0`, but gunicorn binds `0.0.0.0` on its own.
+  Outside Cloud Run, `docker run -e HOST=127.0.0.1` (or an empty `HOST`)
+  passes the check while gunicorn still listens on every interface. Plain
+  `gunicorn app:app` outside a container with no `HOST` does the same.
+- **`FLASK_DEBUG` is refused only for a non-loopback `HOST`.** Debug mode on
+  loopback behind a reverse proxy with an `https` `APP_BASE_URL`, or with
+  `K_SERVICE` set, still starts.
+- **An `http` `APP_BASE_URL` naming a public host is not a signal.** A
+  plain-HTTP reverse proxy in front of a loopback app passes.
+- **`flask run` owns its own listener and debugger.** `--host 0.0.0.0
+  --debug` bypasses both checks, and Flask treats `FLASK_DEBUG=1` as on where
+  `Config` treats it as off.
+- **`localhost` is trusted by name.** A resolver that maps it elsewhere would
+  clear both checks.
+- **Tests:** `test_dockerfile_sets_host_to_all_interfaces` matches the
+  literal `ENV` line and stays green if a later line overrides it; no test
+  checks the OAuth callback built from a padded `APP_BASE_URL`.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Build the image and run it with `-e FLASK_SECRET_KEY=x -e HOST=127.0.0.1
+   -p 8080:8080` and no owner email.
+2. It starts, and the published port serves the app ungated. It should refuse
+   to start.
+
+### Example Scenario
+
+Someone runs the image on a home server, copies a `HOST=127.0.0.1` line from
+a local `.env`, and forgets the owner email. The mailbox is open on the LAN.
+
+### Notes For A Fix
+
+Give the image one source of truth: bind gunicorn to `${HOST:-127.0.0.1}`
+so `Config` and the listener cannot disagree. Refuse `FLASK_DEBUG` whenever
+any public signal is present, not only a non-loopback `HOST`. Treat an
+`APP_BASE_URL` whose host is not loopback as a signal whatever its scheme.
+Resolve `localhost` to `127.0.0.1` before binding. Test the effective bind
+and the callback URI.
 
 ---
 

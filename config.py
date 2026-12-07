@@ -18,15 +18,20 @@ Environment Variables (local `.env`):
         (default 60)
     GMAIL_MAX_RETRIES: Retry attempts for failed API calls (default 5)
     GMAIL_CACHE_TTL: Cache time-to-live in seconds (default 900)
+    PORT: Listen port (default 5000). Change it locally when 5000 is taken;
+        Cloud Run sets it on its own.
 
 Environment Variables (deployment only — set on Cloud Run, not in `.env`):
     ALLOWED_USER_EMAIL: Enables the app-level auth gate. When set, every
         route requires a session authenticated as this Google account.
+        Required whenever the app looks internet-facing: TOKEN_GCS_BUCKET,
+        an https APP_BASE_URL, SECURE_COOKIES, a non-loopback HOST, or
+        K_SERVICE (which Cloud Run sets on every service).
     APP_BASE_URL: Public base URL. Drives the OAuth redirect URI instead of
         the request host.
-    HOST: Bind address for the dev server ("0.0.0.0" in containers;
-        default "127.0.0.1")
-    PORT: Listen port (default 5000)
+    HOST: Bind address ("0.0.0.0" in the container image, which gunicorn
+        binds; default "127.0.0.1"). FLASK_DEBUG must be off unless it is
+        loopback.
     SECURE_COOKIES: Marks the session cookie Secure (default False)
     CREDENTIALS_FILE: Path to the OAuth client JSON, a Secret Manager mount
         when deployed. Unset locally: the app then uses the one
@@ -37,16 +42,28 @@ Environment Variables (deployment only — set on Cloud Run, not in `.env`):
         object in this bucket
 """
 
+import ipaddress
 import os
+
 from dotenv import load_dotenv
 
 # Released version, shown in the page footer. Bump this when cutting a
 # CHANGELOG release; test_version_matches_newest_changelog_release keeps the
 # two in step.
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 # Load environment variables from .env file
 load_dotenv()
+
+
+def _is_loopback(host):
+    """True when a bind address is reachable from this machine only."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 class Config:
@@ -89,15 +106,50 @@ class Config:
 
     # Deployment configuration (Cloud Run)
     # HOST: bind address for the dev server ("0.0.0.0" in containers)
-    HOST = os.getenv("HOST", "127.0.0.1")
+    HOST = os.getenv("HOST") or "127.0.0.1"
     # APP_BASE_URL: public https base URL; drives the OAuth redirect URI
-    APP_BASE_URL = os.getenv("APP_BASE_URL") or None
+    APP_BASE_URL = (os.getenv("APP_BASE_URL") or "").strip() or None
     # SECURE_COOKIES: mark session cookies Secure (https-only deployments)
     SECURE_COOKIES = os.getenv("SECURE_COOKIES", "False").lower() == "true"
     # Credential/token locations (Secret Manager mount + GCS on Cloud Run)
     CREDENTIALS_FILE = os.getenv("CREDENTIALS_FILE") or None
     TOKEN_FILE = os.getenv("TOKEN_FILE", "token.json")
     TOKEN_GCS_BUCKET = os.getenv("TOKEN_GCS_BUCKET") or None
+
+    # The gate is opt-in, so a deployment that lost ALLOWED_USER_EMAIL
+    # (an empty secret version, a dropped --set-secrets mapping) would serve
+    # the mailbox to anyone, and the login alert would never fire because
+    # nobody signs in. Refuse to start when anything says the app is
+    # internet-facing but the gate is off. There is deliberately no opt-out:
+    # an ungated app belongs on loopback only. K_SERVICE is Cloud Run's own
+    # marker, and the Dockerfile sets HOST to what gunicorn binds, so a
+    # deployment that bypasses scripts/deploy.sh is still caught.
+    _public_signals = [
+        name
+        for name, present in (
+            ("K_SERVICE", os.getenv("K_SERVICE")),
+            ("TOKEN_GCS_BUCKET", TOKEN_GCS_BUCKET),
+            (
+                "APP_BASE_URL (https)",
+                (APP_BASE_URL or "").lower().startswith("https://"),
+            ),
+            ("SECURE_COOKIES", SECURE_COOKIES),
+            ("HOST (not loopback)", not _is_loopback(HOST)),
+        )
+        if present
+    ]
+    if _public_signals and not ALLOWED_USER_EMAIL:
+        raise ValueError(
+            "ALLOWED_USER_EMAIL is required when the app is internet-facing "
+            f"(found {', '.join(_public_signals)}). Set it to enable the auth "
+            "gate, or run on a loopback HOST."
+        )
+    # Flask's interactive debugger executes arbitrary Python for whoever
+    # reaches it, so it must never listen beyond this machine.
+    if FLASK_DEBUG and not _is_loopback(HOST):
+        raise ValueError(
+            f"FLASK_DEBUG must be off when HOST is not loopback (HOST={HOST})."
+        )
 
     # Gmail Label Configuration
     MEDIA_ARCHIVE_LABEL = os.getenv("MEDIA_ARCHIVE_LABEL", "Media Archive")

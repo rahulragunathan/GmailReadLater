@@ -106,6 +106,9 @@ For the JavaScript test harness:
 npm install
 ```
 
+It needs Node 22.22.2 or later in the 22 line, 24.15.0 or later in the 24
+line, or Node 26 and above.
+
 ### 3. Create the OAuth client
 
 The app uses the **web** OAuth flow with a redirect URI, so the client must be
@@ -147,9 +150,12 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
-`HOST`, `PORT`, `APP_BASE_URL`, `SECURE_COOKIES`, `ALLOWED_USER_EMAIL`,
+`HOST`, `APP_BASE_URL`, `SECURE_COOKIES`, `ALLOWED_USER_EMAIL`,
 `CREDENTIALS_FILE`, and `TOKEN_GCS_BUCKET` are deployment settings. Leave them
-unset locally; see [Deploy to Cloud Run](#deploy-to-cloud-run).
+unset locally; see [Deploy to Cloud Run](#deploy-to-cloud-run). `PORT` is the
+one you may change locally (see [Troubleshooting](#troubleshooting)). The app
+refuses to start without `ALLOWED_USER_EMAIL` when any setting says it is
+internet-facing, and refuses `FLASK_DEBUG` on a `HOST` other than loopback.
 
 ## Usage
 
@@ -437,6 +443,7 @@ cached costs about 500. The app backs off and retries a few times, over about
   on every response.
 - Deployed, `ALLOWED_USER_EMAIL` gates every route to one Google account, and
   the OAuth callback checks which account authorized before it saves a token.
+  The app refuses to start without it when its settings say it is public.
 - Deployed, the app runs as its own service account, which can read only its
   three secrets and its token bucket.
 - The `client_secret_*.json` file, `token.json`, `.env` and `deploy.env` are

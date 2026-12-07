@@ -25,22 +25,22 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-06 (personal-mode migration: UNK-09, KI-28 and
-ENH-10 filed from the 2026-12-04 handoff; KI-29, KI-30 and KI-31 from the
-phase review; ENH-07 closed)
+**Last Updated**: 2026-12-06 (public-repo readiness: KI-22, KI-28 and
+UNK-09 closed, ENH-10 trimmed; KI-32 to KI-37 filed from the release review)
 
 ## Status
 
 The app is complete and in daily use on Cloud Run behind the app-level auth
 gate. Nothing below is needed for it to keep working. The queue has three
-clusters. First, two defects can act on mail the reader did not mean to touch
-or expose it (KI-22, KI-23), and two silently corrupt what a message shows
-(KI-05, KI-07); these are the next fixes. Second, a set of deployment and
-session hardening items, all High under the security floor and all Rare.
-Third, the folder view's list controls, where KI-10, KI-11, KI-23 and UNK-01
-share one root cause: controls that act on the loaded page while the page
-claims to show the label. ENH-08 (CI) is cheap and makes every later fix safer. Before the repository
-goes public, UNK-09 needs a decision and KI-22 a fix.
+clusters. First, one defect can act on mail the reader did not mean to touch
+(KI-23), and two silently corrupt what a message shows (KI-05, KI-07); these
+are the next fixes. Second, a set of deployment and session hardening items,
+all High under the security floor and all Rare. Third, related
+work on the folder view's list controls: KI-10 (offset pagination over a
+changing list), KI-11 (selections larger than the bulk request limit), KI-23
+(Select All ignores the sender filter) and UNK-01 (whether the controls act on
+the whole label or on what is loaded). ENH-08
+(CI) is cheap and makes every later fix safer.
 
 ## Known Issues
 
@@ -50,7 +50,7 @@ security-related is rated at least High. Both scales and full detail in
 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
-| [KI-22](KNOWN_ISSUES.md#ki-22) | The auth gate fails open when `ALLOWED_USER_EMAIL` is missing or blank | Rare | Critical |
+| [KI-35](KNOWN_ISSUES.md#ki-35) | Saved credentials lose their expiry, so every cold start refreshes | Almost Always | High |
 | [KI-23](KNOWN_ISSUES.md#ki-23) | Select All includes messages hidden by the sender filter | Likely | High |
 | [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | Likely | High |
 | [KI-07](KNOWN_ISSUES.md#ki-07) | Legacy-encoded and attachment-backed bodies render blank | Likely | High |
@@ -61,10 +61,14 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-15](KNOWN_ISSUES.md#ki-15) | The auth gate can be enabled while session cookies stay non-Secure | Rare | High |
 | [KI-18](KNOWN_ISSUES.md#ki-18) | The local token file is written non-atomically and world-readable | Rare | High |
 | [KI-21](KNOWN_ISSUES.md#ki-21) | A missing credentials file returns HTTP 200 and discloses its path | Rare | High |
-| [KI-28](KNOWN_ISSUES.md#ki-28) | Dependabot reports 15 open alerts in the JavaScript test tools | Rare | High |
 | [KI-29](KNOWN_ISSUES.md#ki-29) | Edge cases in deploy.sh input handling and ignore rules | Rare | High |
 | [KI-30](KNOWN_ISSUES.md#ki-30) | A token refresh that cannot reach Google sends the owner to sign in again | Rare | High |
 | [KI-31](KNOWN_ISSUES.md#ki-31) | The OAuth-client replacement steps can leave the old token in use | Rare | High |
+| [KI-36](KNOWN_ISSUES.md#ki-36) | A token record of the wrong shape blocks recovery | Rare | High |
+| [KI-32](KNOWN_ISSUES.md#ki-32) | Settings `Config` accepts that weaken or break the auth gate | Rare | High |
+| [KI-33](KNOWN_ISSUES.md#ki-33) | The local server trusts any `Host` header | Rare | High |
+| [KI-34](KNOWN_ISSUES.md#ki-34) | Free-form error text can trigger the login alert | Rare | High |
+| [KI-37](KNOWN_ISSUES.md#ki-37) | Edge cases in the fail-closed start-up check | Rare | High |
 | [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
 | [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |
@@ -100,7 +104,6 @@ questions come first within their kind and are marked on their Kind line in
 
 | ID | Question | Kind |
 | ---- | ---------- | ------ |
-| [UNK-09](OPEN_QUESTIONS.md#unk-09) | How should personal identifiers be removed before the repository goes public? | Decision |
 | [UNK-01](OPEN_QUESTIONS.md#unk-01) | Should the list controls act on the whole label, or on what is loaded? | Decision |
 | [UNK-04](OPEN_QUESTIONS.md#unk-04) | Is the credential refresh actually serialized? | Verification |
 | [UNK-05](OPEN_QUESTIONS.md#unk-05) | Is CSRF protection actually enforced? | Verification |

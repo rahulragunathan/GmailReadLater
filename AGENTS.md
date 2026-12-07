@@ -94,7 +94,9 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
-Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate), `CREDENTIALS_FILE` (Secret Manager mount path; unset, the app uses the single `client_secret_*.json` in the working folder), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
+`PORT` (default 5000) may be set locally when port 5000 is taken; Cloud Run sets it on its own.
+
+Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate; required when any of `TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES`, a non-loopback `HOST` or Cloud Run's `K_SERVICE` is set; there is no opt-out), `CREDENTIALS_FILE` (Secret Manager mount path; unset, the app uses the single `client_secret_*.json` in the working folder), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
 
 ## Code Patterns
 
@@ -139,7 +141,7 @@ All API endpoints return:
     Construction costs ~0.1 ms against a path that already waited on the Gmail
     API. `test_sanitize_html_is_thread_safe` guards this.
 - **HTML Escaping**: `escapeHtml()` function in JavaScript for user content
-- **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, `/logout`, and static files; the OAuth callback verifies which account was authorized *before* saving the token, validates OAuth `state` against the session (login-CSRF), and rotates the session on login
+- **Auth gate** (deployed only): with `ALLOWED_USER_EMAIL` set, a `before_request` hook requires a session authenticated as that account on every route except `/authorize`, `/oauth2callback`, `/logout`, and static files; the OAuth callback verifies which account was authorized *before* saving the token, validates OAuth `state` against the session (login-CSRF), and rotates the session on login. The gate fails closed: `Config` refuses to start when the app looks internet-facing without `ALLOWED_USER_EMAIL`, and the Dockerfile sets `HOST=0.0.0.0` so every container run counts. `Config` also refuses `FLASK_DEBUG` on a non-loopback `HOST`, since the debugger runs arbitrary Python
 - **Session lifecycle**: cookies are HttpOnly + SameSite=Lax (+ Secure when deployed) with a 7-day `PERMANENT_SESSION_LIFETIME`; on successful sign-in `session.clear()` rotates the session (drops any pre-login/attacker-seeded keys → fresh signed cookie, defeats fixation); `POST /logout` clears the session
 - **Login-notification log**: successful sign-in emits a structured `login-event` line (authenticated_user, ip via ProxyFix'd `remote_addr`, user_agent) — a Cloud Monitoring log-based alert matches the `login-event` marker and emails the owner, at most once every five minutes
 - **Response headers**: `add_header` sets CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy` on every response. CSP `script-src` uses a per-request nonce (`csp_nonce()` on `flask.g`, exposed to templates via context processor; no `'unsafe-inline'` for scripts), so only our own nonced inline `<script>` blocks run — no page uses inline `on*=` handlers. `style-src` keeps `'unsafe-inline'` because sanitized email bodies carry inline styles.
@@ -450,3 +452,17 @@ iframe document contains only the attacker's own email: there is no session
 token, CSRF token or app state rendered inside it to steal. Overlay and
 clickjacking attempts are confined to the frame's own rectangle, and
 pathological CSS costs one tab in a single-user app.
+
+### Rewriting history before the repository goes public — not taken (2026-12-06)
+
+History holds the owner's Gmail address as commit author, the live custom
+domain, a second subdomain, a retired Tailscale address and the old GCP
+project ID. None is a secret: a scan of every commit found no token, key or
+credential. Removing them would mean `git filter-repo` and a new repository,
+because GitHub keeps each pull request's head ref and only GitHub Support can
+purge it. That cost buys nothing. The owner is fine with the address being
+public, a domain with a trusted TLS certificate is already listed in public
+certificate-transparency logs, the Tailscale address is retired, and a deleted
+project ID is never reused. The auth gate, which fails closed since 1.2.1, is
+what protects the deployment, not the obscurity of its domain. The current
+files were cleaned of the domain and the Tailscale address instead.

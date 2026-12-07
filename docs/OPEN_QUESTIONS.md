@@ -30,55 +30,6 @@ the same kind.
 
 ---
 
-<a id="unk-09"></a>
-
-## UNK-09 — How should personal identifiers be removed before the repository goes public?
-
-**Kind:** Decision · **Security**
-**Where:** [AGENTS.md](../AGENTS.md) — `This is a public repository`, [gmail_auth.py](../gmail_auth.py) — `def get_authorization_url(`
-**Source:** handoff from a cloud session, 2026-12-04
-
-The repository is private, but `AGENTS.md` calls it public, and the owner
-plans to make it so. A scan of the files, all history and the pull-request
-text found no secret: no token, credential or `.env` file was ever committed.
-It did find personal identifiers. The values are left out here on purpose;
-these commands find them:
-
-| Finding | Find it with | Current files | History |
-| --- | --- | --- | --- |
-| The owner's personal Gmail address as commit author, which is also the account the app is locked to | `git log --all --format='%ae' \| sort \| uniq -c` | No | Yes |
-| The same address in old deploy-doc and test content | `git log --all -S'@gmail.com' --oneline` | No | Yes |
-| The live app's custom domain | `git grep -n 'readlater\.'` | Once, in a released CHANGELOG section | Yes |
-| A second subdomain of the owner's personal domain | `git log --all -p`, searched for the owner's surname | No | Yes |
-| A Tailscale (100.64.0.0/10) address in an example | the `gmail_auth.py` docstring cited above | Yes | Yes |
-| The old GCP project ID, bucket and machine details | `git log --all -S'gmailreadlaterapp' --oneline` | Released CHANGELOG sections | Yes |
-
-The commit email matters most: it names the Google account to phish to reach
-the mailbox. The GCP names and machine details are not sensitive, since IAM
-governs access. The service already accepts traffic from anyone, but
-publishing the domain makes it easy for strangers to find, so fix [KI-22](KNOWN_ISSUES.md#ki-22) before the repository goes
-public, whatever is decided here.
-
-**What Settles It:** the owner picks one option.
-
-- **A. Clean the current files only.** Replace the Tailscale address with a
-  documentation address (`192.0.2.10`). Remove the domain from the released
-  CHANGELOG note, which edits a released section and needs explicit
-  go-ahead. Turn on GitHub's "Keep my email addresses private" and "Block
-  command line pushes that expose my email", and commit as the
-  `users.noreply.github.com` address from then on.
-- **B. Rewrite history first.** `git filter-repo` with a mailmap for the
-  author email and replace-text rules for the rest, then a force push with
-  branch protection lifted briefly, then a fresh clone everywhere. GitHub
-  keeps `refs/pull/<n>/head` for each pull request, and only GitHub Support
-  can purge those, so the clean form of B is a **new public repository** built
-  from the rewritten history, with this one kept private as the archive.
-
-Either way, make the "public repository" sentence in `AGENTS.md` match the
-truth at the time.
-
----
-
 <a id="unk-01"></a>
 
 ## UNK-01 — Should the list controls act on the whole label, or on what is loaded?
