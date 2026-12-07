@@ -18,6 +18,8 @@ Environment Variables (local `.env`):
         (default 60)
     GMAIL_MAX_RETRIES: Retry attempts for failed API calls (default 5)
     GMAIL_CACHE_TTL: Cache time-to-live in seconds (default 900)
+    PORT: Listen port (default 5000). Change it locally when 5000 is taken;
+        Cloud Run sets it on its own.
 
 Environment Variables (deployment only — set on Cloud Run, not in `.env`):
     ALLOWED_USER_EMAIL: Enables the app-level auth gate. When set, every
@@ -30,7 +32,6 @@ Environment Variables (deployment only — set on Cloud Run, not in `.env`):
     HOST: Bind address ("0.0.0.0" in the container image, which gunicorn
         binds; default "127.0.0.1"). FLASK_DEBUG must be off unless it is
         loopback.
-    PORT: Listen port (default 5000)
     SECURE_COOKIES: Marks the session cookie Secure (default False)
     CREDENTIALS_FILE: Path to the OAuth client JSON, a Secret Manager mount
         when deployed. Unset locally: the app then uses the one

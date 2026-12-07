@@ -1746,47 +1746,6 @@ the route tests.
 
 ---
 
-<a id="ki-38"></a>
-
-## KI-38 — Docs that disagree about local settings and instance count
-
-**Severity:** Low
-**Likelihood:** Likely
-**Path:** Happy Path
-**Area:** Docs
-**Where:** [AGENTS.md](../AGENTS.md) — `Deployment-only variables`, [config.py](../config.py) — `PORT: Listen port`, [docs/ARCHITECTURE.md](ARCHITECTURE.md)
-**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, release 1.2.1
-
-### What Happens
-
-A grouped entry: wording outside the roadmap files that the 1.2.1 review found
-inconsistent.
-
-- **`PORT`.** The README now says `PORT` may be changed locally, and its
-  Troubleshooting section shows `PORT=8000 python app.py`. `AGENTS.md` and the
-  `config.py` docstring still list `PORT` under deployment-only settings.
-- **Instance count.** `docs/ARCHITECTURE.md` says "normally one instance
-  runs", which reads oddly beside `--min=0`; "normally at most one" is what
-  it means.
-
-### Steps To Reproduce
-
-1. Follow README Troubleshooting for an occupied port 5000.
-2. Read `AGENTS.md` and the `config.py` docstring: they say not to set `PORT`
-   locally. All three should agree.
-
-### Example Scenario
-
-A contributor with AirPlay on port 5000 reads `AGENTS.md`, decides `PORT` is
-off-limits locally, and turns AirPlay off instead.
-
-### Notes For A Fix
-
-Move `PORT` to the local settings in `AGENTS.md` and the `config.py`
-docstring, and say "normally at most one instance" in `ARCHITECTURE.md`.
-
----
-
 <a id="ki-20"></a>
 
 ## KI-20 — Auto-mark-as-read waits for every remote image

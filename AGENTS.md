@@ -94,7 +94,9 @@ GMAIL_CACHE_TTL=300
 MESSAGES_PER_PAGE=100
 ```
 
-Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `PORT`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate; required when any of `TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES`, a non-loopback `HOST` or Cloud Run's `K_SERVICE` is set; there is no opt-out), `CREDENTIALS_FILE` (Secret Manager mount path; unset, the app uses the single `client_secret_*.json` in the working folder), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
+`PORT` (default 5000) may be set locally when port 5000 is taken; Cloud Run sets it on its own.
+
+Deployment-only variables (set on Cloud Run, not in local `.env`): `HOST`, `APP_BASE_URL` (drives the OAuth redirect URI), `SECURE_COOKIES`, `ALLOWED_USER_EMAIL` (enables the auth gate; required when any of `TOKEN_GCS_BUCKET`, an `https` `APP_BASE_URL`, `SECURE_COOKIES`, a non-loopback `HOST` or Cloud Run's `K_SERVICE` is set; there is no opt-out), `CREDENTIALS_FILE` (Secret Manager mount path; unset, the app uses the single `client_secret_*.json` in the working folder), `TOKEN_GCS_BUCKET` (switches token storage from local file to GCS).
 
 ## Code Patterns
 

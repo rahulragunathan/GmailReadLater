@@ -166,10 +166,10 @@ minutes. It detects rather than
   session cookie `Secure`, and `ProxyFix` honors `X-Forwarded-Proto`, not the
   spoofable `-Host`. `APP_BASE_URL` fixes the OAuth redirect URI to the
   custom domain.
-- **Scale and cost**: `--min=0 --max=1` at the service level, so normally one
-  instance runs. Cloud Run can briefly exceed the cap during a rollout (see
-  KI-12). One small instance at single-user
-  traffic costs about $0 a month.
+- **Scale and cost**: `--min=0 --max=1` at the service level, so normally at
+  most one instance runs. Cloud Run can briefly exceed the cap during a
+  rollout (see KI-12). One small instance at single-user traffic costs about
+  $0 a month.
 - **APIs**: only the APIs in `scripts/required-apis.txt` stay enabled.
 
 ## Security

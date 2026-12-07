@@ -26,7 +26,7 @@ never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
 **Last Updated**: 2026-12-06 (public-repo readiness: KI-22, KI-28 and
-UNK-09 closed, ENH-10 trimmed; KI-32 to KI-38 filed from the release review)
+UNK-09 closed, ENH-10 trimmed; KI-32 to KI-37 filed from the release review)
 
 ## Status
 
@@ -78,7 +78,6 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-25](KNOWN_ISSUES.md#ki-25) | A revoked refresh token leaves the app failing with 500 until restart | Rare | Medium |
 | [KI-26](KNOWN_ISSUES.md#ki-26) | A label that does not resolve renders as an empty folder | Rare | Medium |
 | [KI-16](KNOWN_ISSUES.md#ki-16) | Label names containing URL delimiters produce broken links | Rare | Medium |
-| [KI-38](KNOWN_ISSUES.md#ki-38) | Docs that disagree about local settings and instance count | Likely | Low |
 | [KI-20](KNOWN_ISSUES.md#ki-20) | Auto-mark-as-read waits for every remote image | Likely | Low |
 | [KI-27](KNOWN_ISSUES.md#ki-27) | Edge cases in the folder view's list controls | Likely | Low |
 | [KI-19](KNOWN_ISSUES.md#ki-19) | An in-flight read can repopulate the cache after a write invalidates it | Rare | Low |

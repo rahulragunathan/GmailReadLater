@@ -38,9 +38,10 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Config` accepts that weaken the gate), KI-33 (the local server trusts any
   `Host`), KI-34 (error text can trigger the login alert), KI-35 (saved
   credentials lose their expiry), KI-36 (a malformed token record blocks
-  recovery), KI-37 (edge cases in the fail-closed start-up check) and KI-38
-  (docs that disagree about local settings and instance count). KI-12 and
-  KI-18 each gain a cause.
+  recovery) and KI-37 (edge cases in the fail-closed start-up check). KI-12
+  and KI-18 each gain a cause.
+- `PORT` is documented as a setting you may change locally, in `AGENTS.md`
+  and the `config.py` docstring as well as the README. Closes KI-38.
 
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 
