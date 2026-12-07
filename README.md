@@ -90,15 +90,22 @@ cd GmailReadLater
 
 ### 2. Create and activate a Python environment
 
+Dependencies are managed with [uv](https://docs.astral.sh/uv/). Install it,
+then:
+
 ```bash
-python3 -m venv .venv
+uv sync                            # creates .venv, installs app + dev tools
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -r requirements-dev.txt   # tests and the black formatter
 ```
 
-Activate the environment in every shell you run the app from. `.venv` is
-git-ignored.
+`uv sync` installs exactly the versions in `uv.lock`, including every
+indirect dependency, and checks each package's hash. Activate the environment
+in every shell you run the app from, or prefix commands with `uv run`. `.venv`
+is git-ignored.
+
+To add or upgrade a package, use `uv add <package>` (`uv add --dev` for a
+test or formatting tool) or `uv lock --upgrade-package <package>`, then
+commit `pyproject.toml` and `uv.lock` together.
 
 For the JavaScript test harness:
 
@@ -317,8 +324,8 @@ GmailReadLater/
 ├── scripts/               # deploy.sh, required-apis.txt, login-alert.json
 ├── deploy.env.example     # Settings template for scripts/deploy.sh
 ├── .gcloudignore          # What a source deploy uploads
-├── requirements.txt       # Runtime dependencies
-├── requirements-dev.txt   # Test and formatting dependencies
+├── pyproject.toml         # Dependencies: runtime, and the dev group
+├── uv.lock                # Every package pinned with its hash
 ├── package.json           # vitest + jsdom for the JS tests
 ├── pytest.ini             # pytest configuration
 ├── vitest.config.js       # vitest configuration
@@ -394,8 +401,8 @@ npm test                # JavaScript: vitest + jsdom
 
 The Gmail API is faked at the HTTP boundary, so tests exercise the real client
 library with no network access, and neither suite needs a `.env`. Format
-Python with `black` before committing. CI runs both suites and `black --check`
-on every pull request and every push to `main`.
+Python with `black` before committing. CI runs both suites, `black --check`
+and a container build on every pull request and every push to `main`.
 
 ## Troubleshooting
 

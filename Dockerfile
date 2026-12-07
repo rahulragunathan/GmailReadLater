@@ -1,10 +1,24 @@
 # Gmail Read Later — Cloud Run container
+
+# uv installs the runtime packages; a named stage so Dependabot updates its tag.
+FROM ghcr.io/astral-sh/uv:0.13.13 AS uv
+
 FROM python:3.14-slim
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Install exactly what uv.lock records, hashes checked, without the dev
+# group. --locked fails the build if uv.lock no longer matches pyproject.toml.
+# The venv lives outside /app so `COPY . .` can never overlay it, and uv uses
+# the base image's Python rather than downloading one.
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-cache
+ENV PATH="/opt/venv/bin:$PATH"
 
 COPY . .
 

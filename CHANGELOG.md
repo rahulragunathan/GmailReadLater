@@ -12,9 +12,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - CI. A GitHub Actions workflow runs `pytest` and `black --check` on the
-  Python version the Dockerfile builds from, and `npm test` on Node 24, for
-  every pull request and every push to `main`. `main` requires both jobs to
-  pass. Dependabot now also updates the workflow's actions, which are pinned
+  Python version the Dockerfile builds from, `npm test` on Node 24, and a
+  container build with an import check, for every pull request and every push
+  to `main`. `main` requires all three jobs to pass. Dependabot now also updates the workflow's actions, which are pinned
   by commit SHA. Closes ENH-08.
 
 ### Changed
@@ -22,9 +22,12 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The test suite runs from a clean checkout with no `.env`: `tests/conftest.py`
   sets a test secret key before `config` loads.
 - GitHub deletes a pull request's branch when it merges. Closes ENH-10.
-- `requirements-dev.txt` pins pytest, pytest-mock and Black to exact versions,
-  so CI and a local venv run the same tools and a new release arrives only
-  through Dependabot.
+- Dependencies are managed with uv. `pyproject.toml` replaces
+  `requirements.txt` and `requirements-dev.txt`, and `uv.lock` pins every
+  package, indirect ones included, with its hash. The container, CI and a local
+  `uv sync` install exactly that set, so a redeploy of the same commit ships
+  the same packages. The dev tools (pytest, pytest-mock, Black) are pinned
+  exactly. Dependabot updates the lock.
 
 ## [1.2.2] - 2026-12-06
 
