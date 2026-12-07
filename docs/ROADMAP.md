@@ -25,8 +25,8 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-06 (repository public: ENH-10 reduced to branch
-auto-deletion, ENH-11 filed for the dismissed CodeQL alerts)
+**Last Updated**: 2026-12-06 (ENH-08 and ENH-10 closed: CI runs on every pull
+request, and merged branches are deleted)
 
 ## Status
 
@@ -39,8 +39,7 @@ all High under the security floor and all Rare. Third, related
 work on the folder view's list controls: KI-10 (offset pagination over a
 changing list), KI-11 (selections larger than the bulk request limit), KI-23
 (Select All ignores the sender filter) and UNK-01 (whether the controls act on
-the whole label or on what is loaded). ENH-08
-(CI) is cheap and makes every later fix safer.
+the whole label or on what is loaded).
 
 ## Known Issues
 
@@ -91,10 +90,8 @@ definitions and full detail in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 | ---- | ------------- | ---------- | -------- |
 | [ENH-03](ENHANCEMENTS.md#enh-03) | Bind pending OAuth flows to the session | High | ~2 hours |
 | [ENH-04](ENHANCEMENTS.md#enh-04) | Block remote images by default | High | ~2 days |
-| [ENH-08](ENHANCEMENTS.md#enh-08) | Run the test suites in CI on every pull request | High | ~2 hours |
 | [ENH-06](ENHANCEMENTS.md#enh-06) | Dark mode, with a sun/moon toggle | Medium | ~half a session |
 | [ENH-09](ENHANCEMENTS.md#enh-09) | Show attachments and inline images | Low | ~2 days |
-| [ENH-10](ENHANCEMENTS.md#enh-10) | Tighten the GitHub repository settings | Low | ~5 minutes |
 | [ENH-11](ENHANCEMENTS.md#enh-11) | Revisit the code behind the dismissed CodeQL alerts | Low | ~half a day |
 
 ## Open Questions

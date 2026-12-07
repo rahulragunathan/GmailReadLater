@@ -323,7 +323,8 @@ GmailReadLater/
 ├── pytest.ini             # pytest configuration
 ├── vitest.config.js       # vitest configuration
 ├── .env.example           # Example environment configuration
-├── .github/               # dependabot.yml: grouped weekly dependency PRs
+├── .github/               # dependabot.yml (grouped weekly dependency PRs),
+│                          # workflows/ci.yml (tests on every pull request)
 ├── templates/             # Jinja2 templates (base, index, hierarchy, message, ...)
 ├── static/
 │   ├── manifest.json      # PWA manifest
@@ -392,7 +393,9 @@ npm test                # JavaScript: vitest + jsdom
 ```
 
 The Gmail API is faked at the HTTP boundary, so tests exercise the real client
-library with no network access. Format Python with `black` before committing.
+library with no network access, and neither suite needs a `.env`. Format
+Python with `black` before committing. CI runs both suites and `black --check`
+on every pull request and every push to `main`.
 
 ## Troubleshooting
 

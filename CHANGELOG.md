@@ -7,6 +7,22 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-06
+
+### Added
+
+- CI. A GitHub Actions workflow runs `pytest` and `black --check` on the
+  Python version the Dockerfile builds from, and `npm test` on Node 24, for
+  every pull request and every push to `main`. `main` requires both jobs to
+  pass. Dependabot now also updates the workflow's actions, which are pinned
+  by commit SHA. Closes ENH-08.
+
+### Changed
+
+- The test suite runs from a clean checkout with no `.env`: `tests/conftest.py`
+  sets a test secret key before `config` loads.
+- GitHub deletes a pull request's branch when it merges. Closes ENH-10.
+
 ## [1.2.2] - 2026-12-06
 
 ### Changed
@@ -605,7 +621,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...v1.2.0
