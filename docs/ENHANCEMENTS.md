@@ -68,9 +68,11 @@ owner's own browser. See [KI-06](KNOWN_ISSUES.md#ki-06).
 ### Notes For The Work
 
 The `state` value already ties the callback to the flow, and the callback
-already checks it against the session, so that part exists. What remains is
-the shared, capped dict: store the pending flow against the session, so one
-visitor's requests cannot evict another's. The session is already rotated on login
+checks it against the session. What remains is the eviction policy. Keying
+the same capped map by session would still let new sessions push out the
+owner's flow, so the fix needs an admission policy that keeps an admitted flow
+until it is used or expires, for example refusing new flows at capacity or
+expiring entries by age. The session is already rotated on login
 (`session.clear()`), so check the ordering: the pending state must survive the
 redirect to Google but must not survive the rotation. The callback already
 validates `state` against the session for login-CSRF, so most of the plumbing
@@ -217,7 +219,9 @@ Repository settings the owner applies by hand in GitHub:
 
 The merge-method setting and branch deletion remove two manual steps from
 every release. Code and secret scanning report a vulnerable pattern or a
-leaked secret, and push protection stops a secret before it is pushed. High
+leaked secret. Push protection blocks a push that contains a detected,
+supported secret type, subject to the bypass policy; it does not cover every
+credential this app uses. High
 only by the security floor.
 
 ### Notes For The Work

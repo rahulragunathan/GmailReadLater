@@ -34,13 +34,13 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the live domain. History stays as it is: it holds no secret, and the
   reasons are under "Decisions taken and not taken" in `AGENTS.md`. Closes
   UNK-09.
-- Roadmap entries from the release's external review:
-  [KI-32](docs/KNOWN_ISSUES.md#ki-32) (settings `Config` accepts that weaken
-  the gate), [KI-33](docs/KNOWN_ISSUES.md#ki-33) (the local server trusts any
-  `Host`), [KI-34](docs/KNOWN_ISSUES.md#ki-34) (error text can trigger the
-  login alert), [KI-35](docs/KNOWN_ISSUES.md#ki-35) (saved credentials lose
-  their expiry) and [KI-36](docs/KNOWN_ISSUES.md#ki-36) (a malformed token
-  record blocks recovery). KI-12 and KI-18 each gain a cause.
+- Roadmap entries from the release's external review: KI-32 (settings
+  `Config` accepts that weaken the gate), KI-33 (the local server trusts any
+  `Host`), KI-34 (error text can trigger the login alert), KI-35 (saved
+  credentials lose their expiry), KI-36 (a malformed token record blocks
+  recovery), KI-37 (edge cases in the fail-closed start-up check) and KI-38
+  (docs that disagree about local settings and instance count). KI-12 and
+  KI-18 each gain a cause.
 
 ## [1.2.0] - 2026-12-06 — Personal-mode migration
 

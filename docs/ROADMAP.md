@@ -26,7 +26,7 @@ never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
 **Last Updated**: 2026-12-06 (public-repo readiness: KI-22, KI-28 and
-UNK-09 closed, ENH-10 trimmed; KI-32 to KI-36 filed from the release review)
+UNK-09 closed, ENH-10 trimmed; KI-32 to KI-38 filed from the release review)
 
 ## Status
 
@@ -35,10 +35,11 @@ gate. Nothing below is needed for it to keep working. The queue has three
 clusters. First, one defect can act on mail the reader did not mean to touch
 (KI-23), and two silently corrupt what a message shows (KI-05, KI-07); these
 are the next fixes. Second, a set of deployment and session hardening items,
-all High under the security floor and all Rare. Third, the folder view's list
-controls, where KI-10, KI-11 and UNK-01 share one root cause: controls that
-act on the loaded page while the page claims to show the label. KI-23 sits
-beside them with its own cause: Select All ignores the sender filter. ENH-08
+all High under the security floor and all Rare. Third, related
+work on the folder view's list controls: KI-10 (offset pagination over a
+changing list), KI-11 (selections larger than the bulk request limit), KI-23
+(Select All ignores the sender filter) and UNK-01 (whether the controls act on
+the whole label or on what is loaded). ENH-08
 (CI) is cheap and makes every later fix safer.
 
 ## Known Issues
@@ -49,6 +50,7 @@ security-related is rated at least High. Both scales and full detail in
 
 | ID | Issue | Likelihood | Severity |
 | ---- | ------- | ---------- | ---------- |
+| [KI-35](KNOWN_ISSUES.md#ki-35) | Saved credentials lose their expiry, so every cold start refreshes | Almost Always | High |
 | [KI-23](KNOWN_ISSUES.md#ki-23) | Select All includes messages hidden by the sender filter | Likely | High |
 | [KI-05](KNOWN_ISSUES.md#ki-05) | Plain-text message bodies are parsed as HTML | Likely | High |
 | [KI-07](KNOWN_ISSUES.md#ki-07) | Legacy-encoded and attachment-backed bodies render blank | Likely | High |
@@ -62,20 +64,21 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-29](KNOWN_ISSUES.md#ki-29) | Edge cases in deploy.sh input handling and ignore rules | Rare | High |
 | [KI-30](KNOWN_ISSUES.md#ki-30) | A token refresh that cannot reach Google sends the owner to sign in again | Rare | High |
 | [KI-31](KNOWN_ISSUES.md#ki-31) | The OAuth-client replacement steps can leave the old token in use | Rare | High |
+| [KI-36](KNOWN_ISSUES.md#ki-36) | A token record of the wrong shape blocks recovery | Rare | High |
 | [KI-32](KNOWN_ISSUES.md#ki-32) | Settings `Config` accepts that weaken or break the auth gate | Rare | High |
 | [KI-33](KNOWN_ISSUES.md#ki-33) | The local server trusts any `Host` header | Rare | High |
 | [KI-34](KNOWN_ISSUES.md#ki-34) | Free-form error text can trigger the login alert | Rare | High |
-| [KI-35](KNOWN_ISSUES.md#ki-35) | Saved credentials lose their expiry, so every cold start refreshes | Almost Always | Medium |
+| [KI-37](KNOWN_ISSUES.md#ki-37) | Edge cases in the fail-closed start-up check | Rare | High |
 | [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
 | [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |
 | [KI-17](KNOWN_ISSUES.md#ki-17) | Not-found and bad-request conditions get the wrong status | Likely | Medium |
-| [KI-36](KNOWN_ISSUES.md#ki-36) | A token record of the wrong shape blocks recovery | Rare | Medium |
 | [KI-09](KNOWN_ISSUES.md#ki-09) | `GMAIL_MAX_RETRIES` controls almost nothing | Rare | Medium |
 | [KI-24](KNOWN_ISSUES.md#ki-24) | Nested retries multiply attempts, and no request has a deadline | Rare | Medium |
 | [KI-25](KNOWN_ISSUES.md#ki-25) | A revoked refresh token leaves the app failing with 500 until restart | Rare | Medium |
 | [KI-26](KNOWN_ISSUES.md#ki-26) | A label that does not resolve renders as an empty folder | Rare | Medium |
 | [KI-16](KNOWN_ISSUES.md#ki-16) | Label names containing URL delimiters produce broken links | Rare | Medium |
+| [KI-38](KNOWN_ISSUES.md#ki-38) | Docs that disagree about local settings and instance count | Likely | Low |
 | [KI-20](KNOWN_ISSUES.md#ki-20) | Auto-mark-as-read waits for every remote image | Likely | Low |
 | [KI-27](KNOWN_ISSUES.md#ki-27) | Edge cases in the folder view's list controls | Likely | Low |
 | [KI-19](KNOWN_ISSUES.md#ki-19) | An in-flight read can repopulate the cache after a write invalidates it | Rare | Low |

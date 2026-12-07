@@ -68,6 +68,49 @@ when none is left.
 
 ---
 
+<a id="ki-35"></a>
+
+## KI-35 — Saved credentials lose their expiry, so every cold start refreshes
+
+**Severity:** High
+**Likelihood:** Almost Always
+**Path:** Happy Path
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _save_credentials(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+`_save_credentials()` writes the token, refresh token, client and scopes, but
+not the access token's expiry. google-auth treats a token without an expiry
+as expired, so each cold start refreshes, even right after a fresh sign-in.
+`init_gmail()` also loads and refreshes through two separate paths
+(`needs_authorization()` then `authenticate()`), which can refresh twice. Each
+needless refresh is another chance to hit KI-30.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Save credentials with a future expiry through an in-memory store, then
+   reload them with `_load_credentials()`.
+2. The reloaded credentials report expired. They should keep their expiry.
+
+### Example Scenario
+
+Cloud Run scales to zero overnight. The first request each morning refreshes
+the token before it can show anything, and if Google is briefly unreachable
+the owner is sent to sign in again.
+
+### Notes For A Fix
+
+Save the expiry too (the credentials' own `to_json()` carries it), but keep
+the existing fallback that preserves a stored refresh token when a repeat
+sign-in returns none: `to_json()` alone would drop it. Load and refresh once
+per service initialisation. Test a repeat sign-in with no new refresh token.
+
+---
+
 <a id="ki-23"></a>
 
 ## KI-23 — Select All includes messages hidden by the sender filter
@@ -431,7 +474,12 @@ the epoch is not attacker-supplied, so that is defence in depth rather than a
 fix.
 
 `tests/` covers the epoch gate; extend it with a store whose `save` raises and
-one whose `load` returns junk.
+one whose `load` returns junk. The third cause needs a two-process case: two
+app instances share one healthy store, both load the epoch, one signs out all
+devices, and the other must then reject the old session. Re-read the stored
+epoch on each check (or on a short interval) rather than caching it for the
+life of the process. The comments in `Dockerfile` and `app.py` that rely on
+the instance cap for coherence go with that fix.
 
 ---
 
@@ -629,8 +677,10 @@ the file is created at `0666 & ~umask`, which is `0644` under the usual `022`.
 The 1.2.1 review (gpt-6.2-sol:high) added a third: `open(..., "w")` follows a
 symlink, so a link planted at the token path (or the local session-epoch path,
 which uses the same class) truncates and overwrites its target. Atomic
-replacement fixes this too, since it swaps the directory entry instead of
-opening the target.
+replacement fixes this too, provided the temporary file is created with a
+random name and `O_EXCL` (`tempfile.mkstemp`, mode `0600`) and then moved with
+`os.replace()`: a fixed name such as `token.json.tmp` would follow a planted
+link in the same way.
 
 This is the local development path. Deployed, `GcsTokenStore` is used instead
 and bucket IAM governs access.
@@ -889,6 +939,46 @@ not matter.
 
 ---
 
+<a id="ki-36"></a>
+
+## KI-36 — A token record of the wrong shape blocks recovery
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [gmail_auth.py](../gmail_auth.py) — `def _has_stored_refresh_token(`
+**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+
+### What Happens
+
+A grouped entry: token-record parsing that assumes a JSON object.
+`_has_stored_refresh_token()` and `_save_credentials()` call `.get()` on the
+parsed value, and `_load_credentials()` hands it to a parser that needs a
+mapping. A stored array, scalar or `null` raises `AttributeError` instead of
+taking the recovery path that invalid JSON already takes.
+
+### Steps To Reproduce
+
+`predicted, not run`
+
+1. Use an in-memory token store that returns `[]`.
+2. Call `_has_stored_refresh_token()`. It raises; it should return False so a
+   fresh consent can proceed.
+
+### Example Scenario
+
+A migration script or a hand edit stores a complete but wrong-shaped value,
+such as `null`, in the GCS object. Every request fails with 500 and signing in
+again cannot repair it.
+
+### Notes For A Fix
+
+Decode the record in one helper that requires a mapping and treats anything
+else as no credential.
+
+---
+
 <a id="ki-32"></a>
 
 ## KI-32 — Settings `Config` accepts that weaken or break the auth gate
@@ -1015,44 +1105,64 @@ only allow-listed OAuth error codes, never free-form exception text.
 
 ---
 
-<a id="ki-35"></a>
+<a id="ki-37"></a>
 
-## KI-35 — Saved credentials lose their expiry, so every cold start refreshes
+## KI-37 — Edge cases in the fail-closed start-up check
 
-**Severity:** Medium
-**Likelihood:** Almost Always
-**Path:** Happy Path
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
 **Area:** Code
-**Where:** [gmail_auth.py](../gmail_auth.py) — `def _save_credentials(`
-**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
+**Where:** [config.py](../config.py) — `_public_signals = [`, [Dockerfile](../Dockerfile) — `CMD exec gunicorn`
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, release 1.2.1
 
 ### What Happens
 
-`_save_credentials()` writes the token, refresh token, client and scopes, but
-not the access token's expiry. google-auth treats a token without an expiry
-as expired, so each cold start refreshes, even right after a fresh sign-in.
-`init_gmail()` also loads and refreshes through two separate paths
-(`needs_authorization()` then `authenticate()`), which can refresh twice. Each
-needless refresh is another chance to hit KI-30.
+A grouped entry: configurations that are reachable from the network yet pass
+the KI-22 check in `Config`, and test gaps around it. Each needs a setting the
+documented deploy never makes.
+
+- **The container's `HOST` and gunicorn's bind are two sources of truth.**
+  The Dockerfile sets `HOST=0.0.0.0`, but gunicorn binds `0.0.0.0` on its own.
+  Outside Cloud Run, `docker run -e HOST=127.0.0.1` (or an empty `HOST`)
+  passes the check while gunicorn still listens on every interface. Plain
+  `gunicorn app:app` outside a container with no `HOST` does the same.
+- **`FLASK_DEBUG` is refused only for a non-loopback `HOST`.** Debug mode on
+  loopback behind a reverse proxy with an `https` `APP_BASE_URL`, or with
+  `K_SERVICE` set, still starts.
+- **An `http` `APP_BASE_URL` naming a public host is not a signal.** A
+  plain-HTTP reverse proxy in front of a loopback app passes.
+- **`flask run` owns its own listener and debugger.** `--host 0.0.0.0
+  --debug` bypasses both checks, and Flask treats `FLASK_DEBUG=1` as on where
+  `Config` treats it as off.
+- **`localhost` is trusted by name.** A resolver that maps it elsewhere would
+  clear both checks.
+- **Tests:** `test_dockerfile_sets_host_to_all_interfaces` matches the
+  literal `ENV` line and stays green if a later line overrides it; no test
+  checks the OAuth callback built from a padded `APP_BASE_URL`.
 
 ### Steps To Reproduce
 
 `predicted, not run`
 
-1. Save credentials with a future expiry through an in-memory store, then
-   reload them with `_load_credentials()`.
-2. The reloaded credentials report expired. They should keep their expiry.
+1. Build the image and run it with `-e FLASK_SECRET_KEY=x -e HOST=127.0.0.1
+   -p 8080:8080` and no owner email.
+2. It starts, and the published port serves the app ungated. It should refuse
+   to start.
 
 ### Example Scenario
 
-Cloud Run scales to zero overnight. The first request each morning refreshes
-the token before it can show anything, and if Google is briefly unreachable
-the owner is sent to sign in again.
+Someone runs the image on a home server, copies a `HOST=127.0.0.1` line from
+a local `.env`, and forgets the owner email. The mailbox is open on the LAN.
 
 ### Notes For A Fix
 
-Serialise with the credentials' own `to_json()`, and load and refresh once
-per service initialisation.
+Give the image one source of truth: bind gunicorn to `${HOST:-127.0.0.1}`
+so `Config` and the listener cannot disagree. Refuse `FLASK_DEBUG` whenever
+any public signal is present, not only a non-loopback `HOST`. Treat an
+`APP_BASE_URL` whose host is not loopback as a signal whatever its scheme.
+Resolve `localhost` to `127.0.0.1` before binding. Test the effective bind
+and the callback URI.
 
 ---
 
@@ -1336,45 +1446,6 @@ hex string in `validate_message_ids` before anything downstream can choke on
 it. `api_handler` should let `HTTPException` through rather than swallowing it.
 `describe_gmail_failure()` in `app.py` is the place to add the 404 case.
 Credential failure is a separate case: see [KI-25](#ki-25).
-
----
-
-<a id="ki-36"></a>
-
-## KI-36 — A token record of the wrong shape blocks recovery
-
-**Severity:** Medium
-**Likelihood:** Rare
-**Path:** External Interference
-**Area:** Code
-**Where:** [gmail_auth.py](../gmail_auth.py) — `def _has_stored_refresh_token(`
-**Source:** gpt-6.2-sol:high — phase review pass 1, release 1.2.1
-
-### What Happens
-
-A grouped entry: token-record parsing that assumes a JSON object.
-`_has_stored_refresh_token()` and `_save_credentials()` call `.get()` on the
-parsed value, and `_load_credentials()` hands it to a parser that needs a
-mapping. A stored array, scalar or `null` raises `AttributeError` instead of
-taking the recovery path that invalid JSON already takes.
-
-### Steps To Reproduce
-
-`predicted, not run`
-
-1. Use an in-memory token store that returns `[]`.
-2. Call `_has_stored_refresh_token()`. It raises; it should return False so a
-   fresh consent can proceed.
-
-### Example Scenario
-
-A partial write leaves `null` in the GCS object. Every request fails with 500
-and signing in again cannot repair it.
-
-### Notes For A Fix
-
-Decode the record in one helper that requires a mapping and treats anything
-else as no credential.
 
 ---
 
@@ -1672,6 +1743,47 @@ percent-encodes the path. Check the other direction too: the route is
 `<path:label_path>`, so Flask decodes it back, but `%` in a label name is worth
 a round-trip test. Add a fixture label containing `#`, `?`, `%` and a space to
 the route tests.
+
+---
+
+<a id="ki-38"></a>
+
+## KI-38 — Docs that disagree about local settings and instance count
+
+**Severity:** Low
+**Likelihood:** Likely
+**Path:** Happy Path
+**Area:** Docs
+**Where:** [AGENTS.md](../AGENTS.md) — `Deployment-only variables`, [config.py](../config.py) — `PORT: Listen port`, [docs/ARCHITECTURE.md](ARCHITECTURE.md)
+**Source:** gpt-6.2-sol:high, gemini-4-neon-high — phase review pass 2, release 1.2.1
+
+### What Happens
+
+A grouped entry: wording outside the roadmap files that the 1.2.1 review found
+inconsistent.
+
+- **`PORT`.** The README now says `PORT` may be changed locally, and its
+  Troubleshooting section shows `PORT=8000 python app.py`. `AGENTS.md` and the
+  `config.py` docstring still list `PORT` under deployment-only settings.
+- **Instance count.** `docs/ARCHITECTURE.md` says "normally one instance
+  runs", which reads oddly beside `--min=0`; "normally at most one" is what
+  it means.
+
+### Steps To Reproduce
+
+1. Follow README Troubleshooting for an occupied port 5000.
+2. Read `AGENTS.md` and the `config.py` docstring: they say not to set `PORT`
+   locally. All three should agree.
+
+### Example Scenario
+
+A contributor with AirPlay on port 5000 reads `AGENTS.md`, decides `PORT` is
+off-limits locally, and turns AirPlay off instead.
+
+### Notes For A Fix
+
+Move `PORT` to the local settings in `AGENTS.md` and the `config.py`
+docstring, and say "normally at most one instance" in `ARCHITECTURE.md`.
 
 ---
 
