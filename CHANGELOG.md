@@ -7,6 +7,20 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-06
+
+### Changed
+
+- The repository is public. Secret scanning with push protection, private
+  vulnerability reporting and CodeQL default setup (Python and
+  JavaScript/TypeScript) are on, and pull requests merge by squash only.
+  Dependabot security updates were already on. ENH-10 keeps only automatic
+  branch deletion.
+- The first CodeQL scan raised nine alerts, six of them in test code. All nine
+  were dismissed as not exploitable, and
+  [ENH-11](docs/ENHANCEMENTS.md#enh-11) records ways to rewrite the code so
+  they do not arise.
+
 ## [1.2.1] - 2026-12-06
 
 ### Security
@@ -591,7 +605,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.9...v1.2.0
 [1.1.9]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.1.8...v1.1.9
