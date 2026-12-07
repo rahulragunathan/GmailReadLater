@@ -1,4 +1,7 @@
 # Development dependencies (testing + formatting)
-pytest>=9.1.1
-pytest-mock>=3.15.1
-black>=26.5.1
+# Pinned exactly: CI installs these on every run, so a floating version could
+# turn an unrelated pull request red. Dependabot's weekly grouped PR moves the
+# pins, and CI tests the bump on its own.
+pytest==9.2.0
+pytest-mock==3.17.0
+black==26.12.0

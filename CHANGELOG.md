@@ -22,6 +22,9 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The test suite runs from a clean checkout with no `.env`: `tests/conftest.py`
   sets a test secret key before `config` loads.
 - GitHub deletes a pull request's branch when it merges. Closes ENH-10.
+- `requirements-dev.txt` pins pytest, pytest-mock and Black to exact versions,
+  so CI and a local venv run the same tools and a new release arrives only
+  through Dependabot.
 
 ## [1.2.2] - 2026-12-06
 
