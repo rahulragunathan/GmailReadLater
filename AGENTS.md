@@ -305,8 +305,8 @@ Manual browser verification at <http://127.0.0.1:5000> remains the end-to-end ch
   and resolved conversations but no approving review. Linear history rejects
   merge commits even though the repo setting allows them, so a PR lands by
   squash. A merge also needs the `python`, `js` and
-  `container` jobs of `.github/workflows/ci.yml` to pass. The `v<version>` tag goes on the squash
-  commit after the merge. GitHub deletes the remote branch on merge; delete
+  `container` jobs of `.github/workflows/ci.yml` to pass. GitHub then tags the squash commit
+  `v<version>` (`.github/workflows/tag-release.yml`). GitHub deletes the remote branch on merge; delete
   the local one yourself.
 - **Deploy is the last release step.** After the tag and branch cleanup,
   re-run `scripts/deploy.sh` from a clean `main` — see

@@ -1,0 +1,13 @@
+name: tag release
+
+# Tags the newest CHANGELOG.md version when its PR merges. The work is in dev-setup's workflow.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+jobs:
+  tag:
+    permissions:
+      contents: write
+    uses: rahulragunathan/dev-setup/.github/workflows/tag-release.yml@main
