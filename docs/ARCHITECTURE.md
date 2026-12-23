@@ -179,7 +179,8 @@ minutes. It detects rather than
 - App-level auth gate for public deployment (see Deployment above);
   unauthenticated API calls get 401, wrong-account sessions get 403.
 - Session cookies are HttpOnly + SameSite=Lax (+ Secure when deployed)
-  with a 7-day lifetime; `POST /logout` clears the session.
+  and expire after 7 days without use; each request renews them (KI-40).
+  `POST /logout` clears the session in that browser only.
 - Response headers: CSP, `X-Frame-Options: DENY`, `nosniff`,
   `Referrer-Policy` on every response.
 - httplib2 is not thread-safe, so every Gmail `HttpRequest` is built with a

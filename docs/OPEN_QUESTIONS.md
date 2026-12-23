@@ -131,6 +131,11 @@ CSRF protection is listed in [AGENTS.md](../AGENTS.md) and in
 currently prevents a change from removing it silently: an endpoint added
 without protection, or a `csrf.exempt` added for convenience.
 
+**Observed once, 2026-12-22.** With CSRF enabled in a scratch script, all 12
+POST routes returned 400 without a token, signed in or not, and
+`/api/mark-read` returned 200 with a valid token and `Referer`. So the
+protection works today; what is missing is a test that keeps it working.
+
 **What Settles It:** a second client fixture with CSRF enabled, and a handful
 of tests asserting rejection without a token and acceptance with one. One JSON
 endpoint and one form POST cover both shapes. It is a small amount of work for

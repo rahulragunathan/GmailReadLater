@@ -25,8 +25,8 @@ dropped rather than built moves to "Decisions taken and not taken". IDs are
 never reused. Nothing here looks backward: completed phases are CHANGELOG
 releases.
 
-**Last Updated**: 2026-12-07 (ENH-12 filed: a persistent store, hybrid search
-and an MCP endpoint)
+**Last Updated**: 2026-12-22 (KI-39 and KI-40 filed from a security review of
+the whole repo)
 
 ## Status
 
@@ -70,6 +70,8 @@ security-related is rated at least High. Both scales and full detail in
 | [KI-33](KNOWN_ISSUES.md#ki-33) | The local server trusts any `Host` header | Rare | High |
 | [KI-34](KNOWN_ISSUES.md#ki-34) | Free-form error text can trigger the login alert | Rare | High |
 | [KI-37](KNOWN_ISSUES.md#ki-37) | Edge cases in the fail-closed start-up check | Rare | High |
+| [KI-39](KNOWN_ISSUES.md#ki-39) | A small hostile email can stall or restart the app | Rare | High |
+| [KI-40](KNOWN_ISSUES.md#ki-40) | A copied session cookie can be renewed forever | Rare | High |
 | [KI-10](KNOWN_ISSUES.md#ki-10) | Offset pagination rescans the label and can skip or duplicate messages | Likely | Medium |
 | [KI-11](KNOWN_ISSUES.md#ki-11) | Select All past 100 messages makes every bulk action fail | Likely | Medium |
 | [KI-08](KNOWN_ISSUES.md#ki-08) | The label list never expires | Likely | Medium |
