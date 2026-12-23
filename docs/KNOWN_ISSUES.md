@@ -1166,6 +1166,116 @@ and the callback URI.
 
 ---
 
+<a id="ki-39"></a>
+
+## KI-39 — A small hostile email can stall or restart the app
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** Unusual Input
+**Area:** Code
+**Where:** [gmail_manager.py](../gmail_manager.py) — `flags=re.IGNORECASE | re.DOTALL`, [Dockerfile](../Dockerfile) — `--timeout 120`
+**Source:** claude-opus-5-6 — security review of the whole repo, 2026-12-22
+
+### What Happens
+
+`sanitize_html()` has no size or nesting limit, and two of its steps take
+quadratic time on hostile input:
+
+- **The `<script>` pattern.** `<script[^>]*>.*?</script>` rescans the rest of
+  the body for every `<script>` that has no closing tag. The regex engine
+  holds Python's global lock throughout, so no other thread runs.
+- **Deep nesting.** html5lib slows down in the same way on unclosed tags such
+  as `<div>` or `<b>`.
+
+| Body | 50 KB | 100 KB | 200 KB |
+| ---- | ----- | ------ | ------ |
+| repeated `<script>` | 0.7 s | 2.7 s | 10.6 s |
+| repeated `<div>` | 1.6 s | 6.6 s | 26.3 s |
+| repeated `<b>` | 0.8 s | 3.1 s | 11.9 s |
+
+In the `<script>` case the gunicorn worker also misses its heartbeat. Past the
+120-second timeout gunicorn kills it, and it is the only worker. By
+extrapolation that takes a body of about 700 KB. No mail is exposed.
+
+### Steps To Reproduce
+
+Run on 2026-12-22 on a Mac, against the real function:
+
+1. Time `sanitize_html("<script>" * 25600)`, which is 200 KB. It took about
+   11 seconds.
+2. Serve a route that makes the same call under gunicorn with `--workers 1
+   --threads 8 --timeout 4`, and request it.
+3. Observed: the request failed, a normal request sent a second later waited
+   4.4 seconds, and the log showed `WORKER TIMEOUT` and a new worker booting.
+
+### Example Scenario
+
+A filter labels a hostile newsletter `Read Later`. Each time the owner opens
+it, every page hangs until the worker is killed and starts again. The message
+page never loads, so it can't be deleted from there.
+
+### Notes For A Fix
+
+Refuse or truncate a body over a fixed size before any parsing, and show a
+"too large to display" notice. A size cap alone still allows slow nesting at
+200 KB, so limit depth too, or set the cap from measured time. Replace the
+`<script>` regex with a linear scan, or drop the element and its text in a
+bleach filter. Test each case in the table against a time budget.
+
+---
+
+<a id="ki-40"></a>
+
+## KI-40 — A copied session cookie can be renewed forever
+
+**Severity:** High
+**Likelihood:** Rare
+**Path:** External Interference
+**Area:** Code
+**Where:** [app.py](../app.py) — `app.config["PERMANENT_SESSION_LIFETIME"]`, [app.py](../app.py) — `session["session_epoch"] = get_session_epoch()`
+**Source:** claude-opus-5-6 — security review of the whole repo, 2026-12-22
+
+### What Happens
+
+The comment above `PERMANENT_SESSION_LIFETIME` says sessions expire "so a
+leaked cookie doesn't grant access indefinitely". The seven days are a limit
+on inactivity, not on age: Flask re-signs a permanent session on every
+response, because `SESSION_REFRESH_EACH_REQUEST` defaults to on. Whoever holds
+a copy keeps it alive by using it once a week.
+
+`POST /logout` does not help. The session lives in the signed cookie, so
+logout clears one browser's copy and every other copy stays valid. Only "Sign
+Out All Devices" revokes them, and [KI-12](#ki-12) lists ways that can revert.
+
+### Steps To Reproduce
+
+Run on 2026-12-22 with the Flask test client and a controlled clock:
+
+1. Sign in, then send the newest cookie again every six days. Observed: it
+   still returned 200 on day 54. It should have been refused after day 7.
+2. Copy a valid cookie, `POST /logout` with it, then send the copy to `/`.
+   Observed: 200.
+3. As a control, leave the first cookie unused until day 8. Observed: 302 to
+   sign-in, as intended.
+
+### Example Scenario
+
+Someone copies the cookie from a shared or stolen laptop. The owner signs out
+and assumes the week-long limit covers the rest. The copy can still read and
+trash mail months later, and no login alert fires, because nobody signed in.
+
+### Notes For A Fix
+
+Store the sign-in time in the session at the OAuth callback and refuse, in
+`enforce_auth_gate()`, any session older than a fixed limit or without the
+field. Keep the inactivity limit as well. Correct the comment in `app.py`.
+Whether logout should also revoke copies is a choice: that needs server-side
+state, which "Decisions taken and not taken" in [AGENTS.md](../AGENTS.md)
+declines for per-device revocation. Fix KI-12 first or alongside.
+
+---
+
 <a id="ki-10"></a>
 
 ## KI-10 — Offset pagination rescans the label and can skip or duplicate messages

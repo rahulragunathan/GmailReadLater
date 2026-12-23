@@ -109,8 +109,12 @@ they subscribed to, and option 2 buys an SSRF surface that would need real care:
 URL scheme and host allowlisting, redirect limits, response size caps, no
 access to link-local or private ranges.
 
-Option 1 is the version worth having if this is ever done. Setting
-`Referrer-Policy: no-referrer` is a one-line change worth making either way.
+Option 1 is the version worth having if this is ever done. Changing
+`Referrer-Policy` to `same-origin` is a one-line change worth making either way:
+it tells other sites nothing. Do not use `no-referrer`. Flask-WTF requires a
+`Referer` header on every HTTPS POST, so that value would break every button in
+the deployed app (a POST with a valid token and no `Referer` returned 400 when
+tested on 2026-12-22).
 
 **This must cover CSS, not just `<img>`.** The sandboxed iframe passes
 `<style>` blocks and inline styles through unparsed, so `background:url(...)`,

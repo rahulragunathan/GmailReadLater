@@ -7,6 +7,16 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-22
+
+### Changed
+
+- KI-39 and KI-40 filed from a security review of the whole repo: a small
+  hostile email can stall or restart the app, and a copied session cookie can
+  be renewed forever. The session docs now say what the 7-day limit covers.
+- ENH-04 recommends `Referrer-Policy: same-origin`. Its earlier advice,
+  `no-referrer`, would have made every HTTPS POST fail the CSRF check.
+
 ## [1.2.5] - 2026-12-22
 
 ### Changed
@@ -643,7 +653,8 @@ batched Gmail transport, an app-level auth gate and a login tripwire.
 
 ## Reference
 
-[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.5...HEAD
+[Unreleased]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.6...HEAD
+[1.2.6]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.5...v1.2.6
 [1.2.5]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.4...v1.2.5
 [1.2.4]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/rahulragunathan/GmailReadLater/compare/v1.2.2...v1.2.3
